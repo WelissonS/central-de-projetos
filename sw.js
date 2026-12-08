@@ -1,12 +1,12 @@
-const CACHE='central-1.2.1-build01';
-const FILES=['./index.html','./style.css?build=12101','./app.js?build=12101','./storage.js?build=12101','./ui-extra.js?build=12101','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
+const CACHE='central-1.2.1-build02';
+const FILES=['./index.html','./style.css?build=12102','./app.js?build=12102','./storage.js?build=12102','./ui-extra.js?build=12102','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const cache=await caches.open(CACHE);
  await cache.addAll(FILES.map(url=>new Request(url,{cache:'reload'})));
- const style=await cache.match('./style.css?build=12101');if(!style||!(await style.text()).includes('compact-project'))throw new Error('Estilo incompatível');
- const st=await cache.match('./storage.js?build=12101'),ex=await cache.match('./ui-extra.js?build=12101');if(!st||!(await st.text()).includes('etapa 5 de 5')||!ex||!(await ex.text()).includes('const largest='))throw new Error('Recursos incompletos');
- const html=await cache.match('./index.html'),app=await cache.match('./app.js?build=12101');
- if(!html||!(await html.text()).includes('v1.2.1 · build 01')||!app||!(await app.text()).includes('function securitySettings('))throw new Error('Publicação ainda não contém todos os arquivos da compilação 1.2.1');
+ const style=await cache.match('./style.css?build=12102');if(!style||!(await style.text()).includes('compact-project'))throw new Error('Estilo incompatível');
+ const st=await cache.match('./storage.js?build=12102'),ex=await cache.match('./ui-extra.js?build=12102');if(!st||!(await st.text()).includes('etapa 5 de 5')||!ex||!(await ex.text()).includes('const largest='))throw new Error('Recursos incompletos');
+ const html=await cache.match('./index.html'),app=await cache.match('./app.js?build=12102');
+ if(!html||!(await html.text()).includes('v1.2.1 · build 02')||!app||!(await app.text()).includes("if(id!=='editor'){secretsOpened=false"))throw new Error('Publicação ainda não contém todos os arquivos da compilação 1.2.1');
  await self.skipWaiting();
 })()));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{

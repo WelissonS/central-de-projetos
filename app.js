@@ -13,6 +13,7 @@ function show(id){
  document.getElementById('back-clean')?.remove();
  for(const s of sections)$(s).hidden=s!==id;
  if(id!=='project-view')$('view-body').replaceChildren();
+ if(id!=='editor'){secretsOpened=false;$('secrets').replaceChildren();$('add-secret').hidden=true;}
  $('lock').hidden=!key;screen=id;
  if(key&&id!=='auth'&&id!=='dashboard')armBack();
  window.scrollTo(0,0)
@@ -249,6 +250,7 @@ $('search').oninput=renderList;$('filter').onchange=renderList;$('new').onclick=
 function pair(container,obj,secret=false){const row=el('div',undefined,'pair');const a=el('label','Nome');const k=el('input');k.value=obj.name||'';k.placeholder=secret?'Ex.: Token API':'Ex.: Limite de requisições';a.append(k);const b=el('label','Valor');const v=el(secret?'input':'textarea');if(secret)v.type='password';v.autocomplete='off';v.value=obj.value||'';b.append(v);const actions=el('div',undefined,'actions');if(secret)actions.append(button('Mostrar',()=>{v.type=v.type==='password'?'text':'password'}));actions.append(button('Remover',()=>{if(confirm('Remover este campo?'))row.remove()}));row.append(a,b,actions);container.append(row)}
 const EDIT_GROUPS={'Visão geral':['name','type','status','version','created','description','current'],'Infraestrutura':['services','repo','site','account','limits'],'Desenvolvimento':['done','next','notes'],'Arquivos':[],'Histórico':[],'Credenciais':[]};
 function selectEditTab(tab){
+ if(editTab==='Credenciais'&&tab!=='Credenciais'&&secretsOpened)for(const input of $('secrets').querySelectorAll('input[type=text]')){if(input.autocomplete==='off')input.type='password'}
  editTab=tab;const nav=$('edit-tabs');nav.replaceChildren();
  for(const t of VIEW_TABS){const b=el('button',t,'secondary view-tab');b.type='button';b.setAttribute('aria-pressed',String(t===tab));b.onclick=()=>selectEditTab(t);nav.append(b)}
  const keys=EDIT_GROUPS[tab]||[];
@@ -282,7 +284,7 @@ function parseReport(raw){
  if(!defs.some(([k])=>typeof x[k]==='string'&&x[k].trim())&&!x.custom?.length)throw Error('Nenhum campo reconhecido.');
  return x
 }
-function normIdentity(s){return String(s||'').trim().toLowerCase().replace(/\.git$/,'').replace(/\/$/,'')}
+function normIdentity(s){return String(s||'').trim().toLowerCase().replace(/\/+$/,'').replace(/\.git$/,'')}
 function reportMatches(data){
  if(!data)return [];
  return state.projects.filter(p=>p.id!==0&&((data.repo&&p.repo&&normIdentity(data.repo)===normIdentity(p.repo))||(data.name&&normIdentity(data.name)===normIdentity(p.name))||(data.site&&p.site&&normIdentity(data.site)===normIdentity(p.site))))
@@ -304,6 +306,7 @@ $('apply').onclick=()=>run(async()=>{
  const raw=$('import-text').value.trim();if(!raw)throw Error('Insira um relatório.');if(raw.length>2*1024*1024)throw Error('Relatório grande demais.');
  const data=parseReport(raw),matches=reportMatches(data),id=$('target').value,isNew=id==='new',next=clone(state),p=isNew?newProject(next.nextId):next.projects.find(x=>x.id===Number(id));
  if(!p)throw Error('Projeto não encontrado.');
+ if(!isNew&&data&&p.id===0&&data.name&&normIdentity(data.name)!==normIdentity(p.name))throw Error('Este relatório não corresponde à Central de Projetos.');
  if(isNew&&matches.length)throw Error('Já existe projeto correspondente. Selecione o cadastro existente.');
  if(matches.length&&(!matches.some(x=>x.id===p.id)||matches.length>1))throw Error('Identificação conflitante entre projetos. Revise nome, repositório e site.');
  if(p.history.some(h=>h.note?.startsWith('Relatório importado:')&&h.note.slice('Relatório importado:'.length).trim()===raw)){msg('Este relatório já foi importado. Nenhuma alteração.');return}
@@ -350,7 +353,7 @@ $('template').onclick=()=>run(async()=>{
 });
 for(const e of ['pointerdown','keydown'])document.addEventListener(e,resetLock,{passive:true});
 let swRegistration=null;
-$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 01. Se houver nova versão, o aplicativo avisará.')});
+$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 02. Se houver nova versão, o aplicativo avisará.')});
 (async()=>{try{
  if(!crypto.subtle||!window.indexedDB)throw Error('Abra por HTTPS ou localhost em navegador compatível.');
  db=await dbOpen();record=await dbGet('record');folder=await dbGet('folder');authUI();
