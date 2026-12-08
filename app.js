@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.3.0', SCHEMA=1, $=id=>document.getElementById(id), enc=new TextEncoder(), dec=new TextDecoder();
+const VERSION='1.3.1', SCHEMA=1, $=id=>document.getElementById(id), enc=new TextEncoder(), dec=new TextDecoder();
 const sections=['auth','gate','dashboard','project-view','editor','import-panel','storage-panel','recovery-panel','sync-panel']; const statuses=['Em andamento','Em pausa','Planejado','Finalizado','Arquivado'];
 const defs=[['name','Nome do projeto'],['type','Tipo (HTML, site, add-on, radar...)'],['status','Status','select'],['version','Versão atual'],['created','Data de início','date'],['services','Serviços utilizados'],['repo','Repositório GitHub'],['site','URL publicada'],['account','Conta utilizada (sem senha)'],['limits','Limitações / plano','area'],['description','Objetivo do projeto','area'],['done','O que já foi feito','area'],['current','Onde paramos','area'],['next','Próximas etapas / pendências','area'],['notes','Observações técnicas / links adicionais','area']];
 let db, record, key, state, folder, draft, pendingFileMode, busy=false, lockTimer, editingIndex=-1;
@@ -61,6 +61,7 @@ async function revalidateOrSave(ask=false){
 async function gateOrDash(auto=false){
  if(!key)return;
  if(state.appVersion!==VERSION||!state.vaultId){const next=clone(state);normalizeState(next);const central=next.projects.find(p=>p.id===0);if(central){central.version=VERSION;
+ if(central.current==='Versão 1.3.0: caixa de entrada privada, sincronização de relatórios e observações de monitoramento. Ativação local necessária.')central.current='Versão 1.3.1: monitoramento com datas locais, identificadores compactos e observações pendentes sem bloquear por falta de permissão.';
  if(central.current==='Versão 1.2.1: acesso confiável opcional, revisão de importações, segurança de credenciais e melhorias de interface.')central.current='Versão 1.3.0: caixa de entrada privada, sincronização de relatórios e observações de monitoramento. Ativação local necessária.';
  if(central.current==='Versão 1.2.0: cartões compactos, ficha de leitura em abas, histórico recolhido e navegação interna.')central.current='Versão 1.2.1: acesso confiável opcional, revisão de importações, segurança de credenciais e melhorias de interface.';
  if(central.current==='Versão 1.1.0: estrutura local de pastas, histórico, backups e orçamento. Publicação ainda não confirmada.')central.current='Versão 1.2.0: cartões compactos, ficha de leitura em abas, histórico recolhido e navegação interna.';
@@ -129,7 +130,7 @@ async function tryTrusted(){
 }
 async function lock(){
  if(busy){resetLock();return}
- clearTimeout(lockTimer);syncConfig=null;syncMessages=[];$('sync-code').textContent='';$('sync-results').replaceChildren();trusted=null;key=null;state=null;draft=null;viewedId=null;secretsOpened=false;
+ clearTimeout(lockTimer);syncConfig=null;syncMessages=[];syncLastCheck=0;syncNext=0;syncPendingBackup=false;$('sync-code').textContent='';$('sync-results').replaceChildren();trusted=null;key=null;state=null;draft=null;viewedId=null;secretsOpened=false;
  $('view-title').textContent='';$('view-id').textContent='';$('view-tabs').replaceChildren();$('view-body').replaceChildren();$('edit-title').textContent='';$('edit-id').textContent='';
  for(const id of ['fields','custom','secrets','attachments','history','projects','stats','target','storage-details','recovery-details','export-project','import-preview'])$(id).replaceChildren();
  for(const id of ['note','import-text','search','attach','import-file'])$(id).value='';
@@ -342,35 +343,54 @@ $('apply').onclick=()=>run(async()=>{
  if(isNew){next.projects.push(p);next.nextId++}await mutate(next)
 });
 const SYNC_URL='https://central-projetos-sync.welissonsantos-wsgj.workers.dev';
-let syncConfig=null,syncMessages=[],syncLastCheck=0,syncNext=0;
-function syncBadge(){const b=$('sync-open');if(b)b.textContent='Integração e monitoramento'+(syncMessages.length?' · '+syncMessages.length+' pendente(s)':'')}
+let syncConfig=null,syncMessages=[],syncLastCheck=0,syncNext=0,syncPendingBackup=false;
+function syncBadge(){const b=$('sync-open');if(b)b.textContent='Integração e monitoramento'+(syncPendingBackup?' · autorizar backup':syncMessages.length?' · '+syncMessages.length+' pendente(s)':'')}
 const MONITOR_FIELDS={GitHub:{branch:'Branch',commit:'Commit observado',commit_at:'Data do commit',visibility:'Visibilidade',archived:'Arquivado'},Cloudflare:{worker:'Worker',deployment:'Implantação observada',deploy_at:'Data da implantação',traffic:'Tráfego',db_count:'Registros no D1'},Render:{service:'Serviço',deployment:'Implantação observada',deploy_at:'Data da implantação',status:'Estado da implantação'}};
 async function syncRead(){
  if(syncConfig?.vaultId===state.vaultId)return syncConfig;
  const e=await dbGet('sync-local-v1');if(!e||e.salt!==record.envelope.salt)return null;
- try{validateEnvelope(e);const v=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(e.iv)},key,unb64(e.data))));if(v.vaultId!==state.vaultId||!/^([0-9a-f]{64})$/.test(v.token)||!Number.isSafeInteger(v.cursor)||v.cursor<0)return null;syncConfig=v;return v}catch{return null}
+ try{validateEnvelope(e);const v=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(e.iv)},key,unb64(e.data))));if(v.vaultId!==state.vaultId||!/^([0-9a-f]{64})$/.test(v.token)||!Number.isSafeInteger(v.cursor)||v.cursor<0)return null;syncConfig=v;syncLastCheck=Number.isFinite(v.lastCheck)?v.lastCheck:0;return v}catch{return null}
 }
 async function syncWrite(c){await dbPut('sync-local-v1',await seal(c,key,record.envelope.salt));syncConfig=c}
 async function syncCode(c){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(c.token))),x=>x.toString(16).padStart(2,'0')).join('')}
 function syncHistoryHas(raw){return state.projects.some(p=>p.history.some(h=>h.note?.startsWith('Relatório importado:')&&h.note.slice('Relatório importado:'.length).trim()===raw.trim()))}
+function monitorDate(value){const s=String(value||'');const iso=/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(s)?s.replace(' ','T')+'Z':s;const d=new Date(iso);return Number.isFinite(d.getTime())?d.toLocaleString('pt-BR'):s}
+function monitorKey(p,source){return p.id+'|'+normIdentity(p.repo)+'|'+source}
+function monitorLatest(a,b){return (Date.parse(a)||0)>=(Date.parse(b)||0)?a:b}
 function monitorMatch(x,projects=state.projects){return projects.filter(p=>p.repo&&typeof x.repo==='string'&&normIdentity(p.repo)===normIdentity(x.repo))}
 function monitorPlan(x,projects){
  if(!x||typeof x!=='object'||!Object.prototype.hasOwnProperty.call(MONITOR_FIELDS,x.source)||typeof x.repo!=='string'||!x.facts||typeof x.facts!=='object'||!Number.isFinite(Date.parse(x.checked_at)))return null;
  const found=monitorMatch(x,projects);if(found.length!==1)return null;
- const p=found[0], fields=MONITOR_FIELDS[x.source],changes=[];
+ const p=found[0], fields=MONITOR_FIELDS[x.source],changes=[];let valid=0;
  for(const [k,label] of Object.entries(fields)){
   if(!Object.prototype.hasOwnProperty.call(x.facts,k))continue;
   const val=x.facts[k];if(!['string','number','boolean'].includes(typeof val)||String(val).length>240||!String(val).trim())continue;
-  const name='Monitoramento — '+x.source+' / '+label,previous=p.custom.find(c=>c.name===name);
+  valid++;const name='Monitoramento — '+x.source+' / '+label,previous=p.custom.find(c=>c.name===name);
   if(previous?.value!==String(val))changes.push({name,value:String(val),previous});
  }
- return {p,changes,source:x.source,checkedAt:x.checked_at}
+ return valid?{p,changes,source:x.source,checkedAt:x.checked_at}:null
 }
 function renderMonitoring(out,p){
  out.append(el('p','Observações verificadas de serviços externos. Não alteram automaticamente a versão oficial, o status ou as decisões do projeto.','muted'));
  const fields=p.custom.filter(x=>/^Monitoramento — /.test(x.name));
  if(!fields.length)out.append(el('p','Nenhuma observação recebida.','muted'));
- for(const source of Object.keys(MONITOR_FIELDS)){const list=fields.filter(x=>x.name.startsWith('Monitoramento — '+source+' / '));if(!list.length)continue;out.append(el('h2',source));for(const x of list)readField(out,x.name.split(' / ').slice(1).join(' / '),x.value)}
+ const updates=[];
+ for(const source of Object.keys(MONITOR_FIELDS)){
+  const list=fields.filter(x=>x.name.startsWith('Monitoramento — '+source+' / '));if(!list.length)continue;
+  const changed=list.find(x=>x.name.endsWith(' / Observação em'))?.value;
+  const section=el('section',undefined,'monitor-section');section.append(el('h2',source));
+  const stamp=el('div',undefined,'monitor-stamp');section.append(stamp);
+  const showStamp=c=>{stamp.replaceChildren();const checked=monitorLatest(c?.checks?.[monitorKey(p,source)],changed);readField(stamp,'Última verificação recebida',checked?monitorDate(checked):'Não informada');readField(stamp,'Última alteração registrada',changed?monitorDate(changed):'Não informada')};
+  showStamp(syncConfig);updates.push(showStamp);
+  const grid=el('div',undefined,'read-grid');
+  for(const x of list){const label=x.name.split(' / ').slice(1).join(' / ');if(label==='Observação em')continue;
+   if(/^(Commit observado|Implantação observada)$/.test(label)&&String(x.value).length>16){
+    const field=el('div',undefined,'read-field');field.append(el('h3',label));const row=el('div',undefined,'monitor-id');const value=el('code',String(x.value).slice(0,12)+'…');value.title=String(x.value);row.append(value,button('Copiar',async()=>{try{await navigator.clipboard.writeText(String(x.value));msg('Identificador completo copiado.')}catch{msg('Abra o identificador completo abaixo para copiar.')}}));field.append(row);const full=el('details');full.append(el('summary','Ver identificador completo'),el('p',String(x.value),'read-text'));field.append(full);grid.append(field)
+   }else readField(grid,label,/^Data da? /.test(label)?monitorDate(x.value):x.value)
+  }
+  section.append(grid);out.append(section)
+ }
+ if(updates.length&&!syncConfig)syncRead().then(c=>{if(screen==='project-view'&&viewedId===p.id)for(const update of updates)update(c)}).catch(()=>{});
  out.append(button('Integração e monitoramento',openSync));
 }
 async function syncFetch(c){
@@ -385,7 +405,7 @@ async function syncPull(manual=false){
  const c=await syncRead();if(!c||(!manual&&!c.automatic))return;
  const received=await syncFetch(c);syncLastCheck=Date.now();syncNext=syncLastCheck+5*60000;syncMessages=received;syncBadge();
  // Process only the contiguous prefix of confirmed or automatically applicable messages.
- const next=clone(state),applied=[], consumed=[];
+ const next=clone(state),applied=[], consumed=[],checks={...(c.checks||{})};
  for(const m of received){
   if(m.kind==='report'){if(syncHistoryHas(m.payload)){consumed.push(m.id);continue}break}
   let x;try{x=JSON.parse(m.payload)}catch{break}
@@ -393,30 +413,40 @@ async function syncPull(manual=false){
   const {p,changes,source,checkedAt}=plan;
   const marker='Monitoramento — '+source+' / Observação em';
   const prior=p.custom.find(z=>z.name===marker);
-  if(prior&&Date.parse(prior.value)>Date.parse(checkedAt))break;
+  const ck=monitorKey(p,source),latest=monitorLatest(checks[ck],prior?.value);
+  if(latest&&Date.parse(latest)>Date.parse(checkedAt)){consumed.push(m.id);continue}
+  checks[ck]=monitorLatest(latest,checkedAt);
   if(changes.length){
    for(const change of changes){if(change.previous)change.previous.value=change.value;else p.custom.push({name:change.name,value:change.value})}
    if(prior)prior.value=checkedAt;else p.custom.push({name:marker,value:checkedAt});
-   p.history.push({at:now(),note:'Monitoramento '+source+' — '+changes.map(z=>z.name.split(' / ')[1]+': '+z.value).join('; ')+' · consulta '+checkedAt});p.updated=now();
+   p.history.push({at:now(),note:'Monitoramento '+source+' — '+changes.map(z=>z.name.split(' / ')[1]+': '+z.value).join('; ')+' · consulta '+checkedAt});
    applied.push(p.name+' / '+source)
   }
   consumed.push(m.id)
  }
- if(applied.length){await mutate(next);if(dirty()){if(manual)msg('Observações registradas. Confirme o backup antes de concluir a sincronização.');return}}
- if(consumed.length){await syncWrite({...c,cursor:consumed.at(-1)});syncMessages=received.filter(m=>m.id>consumed.at(-1))}
+ syncPendingBackup=false;
+ if(applied.length){
+  let allowed=false;try{allowed=!!folder&&await folder.queryPermission({mode:'readwrite'})==='granted'}catch{}
+  if(!allowed){syncPendingBackup=true;await syncWrite({...c,lastCheck:syncLastCheck});syncBadge();if(screen==='sync-panel')await renderSync();if(manual)msg('Observações novas aguardam autorização de backup. O painel continua disponível.');return}
+  await mutate(next);if(dirty()){if(manual)msg('Observações registradas. Confirme o backup antes de concluir a sincronização.');return}
+ }
+ await syncWrite({...c,lastCheck:syncLastCheck,checks,cursor:consumed.length?consumed.at(-1):c.cursor});
+ if(consumed.length)syncMessages=received.filter(m=>m.id>consumed.at(-1));
  syncBadge();if(screen==='sync-panel')await renderSync();
  if(manual)msg(applied.length?applied.length+' observações de serviços registradas.':syncMessages.length?'Mensagens aguardando revisão.':'Caixa de entrada consultada. Nenhuma pendência.');
 }
 async function openSync(){show('sync-panel');await renderSync()}
 async function renderSync(){
  const c=await syncRead(),out=$('sync-results');out.replaceChildren();
+ $('sync-authorize').hidden=!c||!syncPendingBackup;
+ $('sync-pending').hidden=!c||!syncPendingBackup;
  $('sync-enable').hidden=!!c;$('sync-off').hidden=!c;$('sync-pull').hidden=!c;$('sync-copy').hidden=!c;$('sync-auto-label').hidden=!c;
  $('sync-code').textContent=c?await syncCode(c):'Nenhum vínculo ativo neste dispositivo.';$('sync-auto').checked=!!c?.automatic;
  $('sync-status').textContent=c?(syncLastCheck?'Última consulta: '+new Date(syncLastCheck).toLocaleString('pt-BR'):'Vínculo local criado. Consulte a caixa de entrada.'):'Ative a integração para receber relatórios enviados pelo ChatGPT.';
  if(!c)return;
  if(!syncMessages.length){out.append(el('p','Nenhuma mensagem carregada.','muted'));return}
  for(const m of syncMessages){const row=el('div',undefined,'read-field');let x;try{x=JSON.parse(m.payload)}catch{x=null}
- row.append(el('h3',(m.kind==='report'?'Relatório':'Observação')+' · '+m.id),el('p',shortText(x?.name||x?.repo||'Mensagem recebida',150)),el('p',m.created||'','muted'));
+ row.append(el('h3',(m.kind==='report'?'Relatório':'Observação')+' · '+m.id),el('p',shortText(x?.name||x?.repo||'Mensagem recebida',150)),el('p',monitorDate(m.created||''),'muted'));
  if(m.id===syncMessages[0].id){
   if(m.kind==='report')row.append(button('Revisar relatório',()=>{$('import').onclick();$('import-text').value=m.payload;previewImport()}));
   else{const d=el('details');d.append(el('summary','Consultar observação'),el('pre',m.payload,'history-content'));row.append(d)}
@@ -432,9 +462,10 @@ $('sync-enable').onclick=()=>run(async()=>{
  const c={token,vaultId:state.vaultId,cursor:0,automatic:true};await syncWrite(c);await renderSync();await syncPull(true)
 });
 $('sync-copy').onclick=()=>run(async()=>{const c=await syncRead();if(!c)return;const code=await syncCode(c);try{await navigator.clipboard.writeText(code);msg('Identificador copiado. Envie apenas este identificador ao chat da Central.')}catch{msg('Selecione e copie o identificador exibido.')}});
-$('sync-off').onclick=()=>run(async()=>{if(!confirm('Desvincular esta caixa de entrada? O identificador e a chave local serão descartados. Mensagens anteriores permanecerão no Cloudflare até limpeza administrativa.'))return;if(!await masterCheck('Desvincular integração'))return;await dbPut('sync-local-v1',null);syncConfig=null;syncMessages=[];syncLastCheck=0;syncBadge();await renderSync()});
+$('sync-off').onclick=()=>run(async()=>{if(!confirm('Desvincular esta caixa de entrada? O identificador e a chave local serão descartados. Mensagens anteriores permanecerão no Cloudflare até limpeza administrativa.'))return;if(!await masterCheck('Desvincular integração'))return;await dbPut('sync-local-v1',null);syncConfig=null;syncMessages=[];syncLastCheck=0;syncPendingBackup=false;syncBadge();await renderSync()});
 $('sync-auto').onchange=()=>run(async()=>{const c=await syncRead();if(c){await syncWrite({...c,automatic:$('sync-auto').checked});await renderSync()}});
 $('sync-pull').onclick=()=>run(()=>syncPull(true));
+$('sync-authorize').onclick=()=>run(async()=>{if(!folder)throw Error('Vincule uma pasta de backup em Backups e pasta.');await permission(true);await syncPull(true)});
 setInterval(()=>{if(!key||busy||dirty()||document.hidden||screen!=='dashboard'||Date.now()<syncNext)return;syncNext=Date.now()+5*60000;run(async()=>{try{await syncPull(false)}catch{/* Offline: local access continues; manual sync displays errors. */}})},15000);
 const TEMPLATE="Analise as informações disponíveis nesta conversa e nos arquivos deste projeto. Gere um relatório de continuidade deste projeto para o aplicativo Central de Projetos. A Central de Projetos é apenas o destino do relatório. O campo name deve conter o nome real do projeto analisado, sem acrescentar números de organização de pastas.\n\nConsulte, se tiver acesso autorizado, os repositórios GitHub, Render, Cloudflare e demais serviços vinculados, exclusivamente para leitura. Não altere nenhum projeto, arquivo, serviço ou configuração.\n\nEntregue um arquivo JSON para download (relatorio-projeto.json) e, opcionalmente, um TXT complementar. O JSON deve ser um objeto com os seguintes campos reconhecidos pela Central:\n- name: nome do projeto\n- type: tipo\n- status: Em andamento, Em pausa, Planejado, Finalizado ou Arquivado\n- version: versão oficial confirmada (texto curto; coloque a versão experimental em custom com name igual a Versão experimental atual)\n- created: data inicial AAAA-MM-DD, se conhecida\n- services: serviços efetivamente utilizados, separados por ponto e vírgula; não confunda com plataformas apenas consultadas\n- repo: URL ou identificação do repositório GitHub\n- site: URL publicada\n- account: identificação não confidencial da conta\n- limits: limitações e planos\n- description: objetivo\n- done: funcionalidades implementadas e verificadas\n- current: onde paramos e situação atual\n- next: pendências e próximas etapas\n- notes: decisões técnicas, histórico, estrutura de arquivos, erros conhecidos, mudanças identificadas, fontes consultadas, data de geração e informações que precisam de confirmação\n- custom: lista de objetos com name e value (ambos textos), para informações adicionais não confidenciais.\n\nUse custom com nomes estáveis: Versão oficial, Versão experimental atual, Fase de continuidade, Data do relatório, Branch e commit oficial, Última implantação confirmada, quando conhecidos. Use textos curtos nos campos de identificação e resumos, detalhes técnicos em notes. Todos os campos, exceto custom, devem ser textos. Use os nomes exatos acima. Omita campos desconhecidos; não invente informações. Diferencie fatos confirmados, planos, inferências e informações não verificadas. Quando houver dados externos, registre a origem, data e identificadores de versão ou commit, se disponíveis. Informe divergências sem substituir silenciosamente o histórico.\n\nNunca inclua senhas, tokens, chaves privadas, cookies de sessão, variáveis secretas, URLs com credenciais, dados pessoais desnecessários ou conteúdo confidencial. Não copie arquivos de configuração secretos. A Central receberá credenciais separadamente.\n\nDisponibilize o JSON como arquivo baixável, não apenas texto na conversa. Se não puder criar arquivos, forneça o JSON válido em um único bloco de código, sem comentários.";
 $('template').onclick=()=>run(async()=>{
@@ -451,7 +482,7 @@ $('template').onclick=()=>run(async()=>{
 });
 for(const e of ['pointerdown','keydown'])document.addEventListener(e,resetLock,{passive:true});
 let swRegistration=null;
-$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 03. Se houver nova versão, o aplicativo avisará.')});
+$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 01. Se houver nova versão, o aplicativo avisará.')});
 (async()=>{try{
  if(!crypto.subtle||!window.indexedDB)throw Error('Abra por HTTPS ou localhost em navegador compatível.');
  db=await dbOpen();record=await dbGet('record');folder=await dbGet('folder');authUI();

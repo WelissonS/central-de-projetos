@@ -1,12 +1,12 @@
-const CACHE='central-1.3.0-build03';
-const FILES=['./index.html','./style.css?build=13003','./app.js?build=13003','./storage.js?build=13003','./ui-extra.js?build=13003','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
+const CACHE='central-1.3.1-build01';
+const FILES=['./index.html','./style.css?build=13101','./app.js?build=13101','./storage.js?build=13101','./ui-extra.js?build=13101','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const cache=await caches.open(CACHE);
  await cache.addAll(FILES.map(url=>new Request(url,{cache:'reload'})));
- const style=await cache.match('./style.css?build=13003');if(!style||!(await style.text()).includes('compact-project'))throw new Error('Estilo incompatível');
- const st=await cache.match('./storage.js?build=13003'),ex=await cache.match('./ui-extra.js?build=13003');if(!st||!(await st.text()).includes('etapa 5 de 5')||!ex||!(await ex.text()).includes('const largest='))throw new Error('Recursos incompletos');
- const html=await cache.match('./index.html'),app=await cache.match('./app.js?build=13003');
- if(!html||!(await html.text()).includes('v1.3.0 · build 03')||!app||!(await app.text()).includes('return state.projects.filter(p=>((data.repo&&p.repo&&normIdentity(data.repo)===normIdentity(p.repo))||(data.name&&normIdentity(data.name)===normIdentity(p.name))||(data.site&&p.site&&normIdentity(data.site)===normIdentity(p.site))))'))throw new Error('Publicação ainda não contém todos os arquivos da compilação 1.3.0');
+ const style=await cache.match('./style.css?build=13101');if(!style||!(await style.text()).includes('compact-project'))throw new Error('Estilo incompatível');
+ const st=await cache.match('./storage.js?build=13101'),ex=await cache.match('./ui-extra.js?build=13101');if(!st||!(await st.text()).includes('etapa 5 de 5')||!ex||!(await ex.text()).includes('const largest='))throw new Error('Recursos incompletos');
+ const html=await cache.match('./index.html'),app=await cache.match('./app.js?build=13101');
+ if(!html||!(await html.text()).includes('v1.3.1 · build 01')||!app||!(await app.text()).includes('sync-authorize'))throw new Error('Publicação ainda não contém todos os arquivos da compilação 1.3.1');
  await self.skipWaiting();
 })()));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
