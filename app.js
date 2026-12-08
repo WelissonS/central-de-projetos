@@ -21,7 +21,38 @@ async function unseal(e,k){validateEnvelope(e);let x;try{x=JSON.parse(dec.decode
 async function persist(next){normalizeState(next);const envelope=await seal(next,key,record.envelope.salt);const r={envelope,confirmed:null,confirmedAt:null};await replaceRecord(record,r);record=r;state=next}
 async function mutate(next){next.revision=state.revision+1;next.updated=now();next.appVersion=VERSION;await persist(next);await gateOrDash(true)}
 function dirty(){return record?.confirmed!==state?.revision||state?.appVersion!==VERSION}
-async function gateOrDash(auto=false){if(!key)return;if(state.appVersion!==VERSION||!state.vaultId){const next=clone(state);normalizeState(next);const central=next.projects.find(p=>p.id===0);if(central){central.version=VERSION;central.history.push({at:now(),note:'Atualização do aplicativo para '+VERSION});}next.appVersion=VERSION;next.revision++;next.updated=now();await persist(next)}if(dirty()){show('gate');$('gate-title').textContent='Backup obrigatório';$('gate-info').textContent=`Revisão ${state.revision} · Há alterações ainda não confirmadas na pasta. Salve antes de acessar seus projetos.`;folderStatus();if(auto&&folder){try{if(await folder.queryPermission({mode:'readwrite'})==='granted'){await saveFolder(false);return}}catch(e){msg('Não foi possível salvar automaticamente: '+e.message)}}}else{if(folder&&record.mode==='folder'){try{await checkLinkedBackup()}catch(e){const r={...record,confirmed:null};await replaceRecord(record,r);record=r;show('gate');$('gate-title').textContent='Backup precisa de revisão';$('gate-info').textContent=e.message;folderStatus();return}}render();show('dashboard')}}
+// A confirmação de uma revisão é independente da permissão temporária da pasta.
+async function revalidateOrSave(ask=false){
+ const root=await permission(ask);
+ if(dirty()){
+   let previous=null;
+   try{await checkLinkedBackup();previous=await identity(root)}catch(e){if(['NotAllowedError','SecurityError','AbortError'].includes(e.name))throw e}
+   if(previous?.current){await confirmBackup('folder',previous.current);return}
+ }
+ await saveFolder(false);
+}
+async function gateOrDash(auto=false){
+ if(!key)return;
+ if(state.appVersion!==VERSION||!state.vaultId){const next=clone(state);normalizeState(next);const central=next.projects.find(p=>p.id===0);if(central){central.version=VERSION;central.history.push({at:now(),note:'Atualização do aplicativo para '+VERSION});}next.appVersion=VERSION;next.revision++;next.updated=now();await persist(next)}
+ if(dirty()){
+   show('gate');$('gate-title').textContent='Backup obrigatório';
+   $('gate-info').textContent='Revisão '+state.revision+' · Confirme o backup antes de acessar seus projetos.'+(folder?' Use Salvar backup agora para autorizar a pasta já vinculada, sem selecioná-la de novo.':'');
+   folderStatus();
+   if(auto&&folder){try{if(await folder.queryPermission({mode:'readwrite'})==='granted'){await revalidateOrSave(false);return}}catch(e){msg('Não foi possível confirmar automaticamente: '+e.message)}}
+   return;
+ }
+ // Sem alterações, abra o estado local imediatamente. A conferência física é sob demanda.
+ render();show('dashboard');
+}
+async function verifyFolderFromDashboard(){
+ await permission(true);
+ try{await checkLinkedBackup()}catch(e){
+   if(['NotAllowedError','SecurityError','AbortError'].includes(e.name)||await folder.queryPermission({mode:'readwrite'})!=='granted')throw Error('Acesso à pasta indisponível. O último backup confirmado foi preservado.');
+   const next={...record,confirmed:null};await replaceRecord(record,next);record=next;
+   show('gate');$('gate-title').textContent='Backup precisa de revisão';$('gate-info').textContent=e.message;folderStatus();return;
+ }
+ const marker=await identity(folder);await confirmBackup('folder',marker.current);
+}
 function backupText(){return JSON.stringify(record.envelope)}
 function download(blob,name){const a=el('a');const u=URL.createObjectURL(blob);a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),30000)}
 function pick(mode){pendingFileMode=mode;$('file-picker').value='';$('file-picker').click()}
@@ -32,8 +63,8 @@ function newProject(n){return {id:n,name:'',type:'',status:'Em andamento',versio
 function initial(){const p=newProject(0);Object.assign(p,{name:'Central de Projetos',type:'Site / PWA',version:VERSION,created:'2026-12-08',services:'GitHub Pages (publicação prevista)',description:'Central pessoal para organizar todos os projetos, arquivos, credenciais e histórico.',current:'Versão 1.1.0: estrutura local de pastas, histórico, backups e orçamento. Publicação ainda não confirmada.',next:'Publicar, instalar, selecionar a pasta principal e testar a restauração. Integrações externas previstas para 1.2.0.',history:[{at:now(),note:'Criação da Central — Projeto 00.'}]});return {schema:1,revision:1,nextId:1,vaultId:crypto.randomUUID(),budgetGB:10,appVersion:VERSION,updated:now(),projects:[p]}}
 $('auth-form').addEventListener('submit',e=>{e.preventDefault();run(async()=>{const password=$('password').value;if(!record){if(password.length<12||password!==$('repeat').value)throw Error('Use pelo menos 12 caracteres e confirme a senha.');const salt=b64(crypto.getRandomValues(new Uint8Array(16)));const k=await derive(password,salt), s=normalizeState(initial()), envelope=await seal(s,k,salt), r={envelope,confirmed:null};await replaceRecord(null,r);record=r;state=s;key=k}else{const k=await derive(password,record.envelope.salt);const s=await unseal(record.envelope,k);state=s;key=k}$('password').value='';$('repeat').value='';resetLock();await gateOrDash(true)})});
 $('restore-start').onclick=()=>{if(!$('password').value){msg('Digite a senha mestra do backup antes de selecionar o arquivo.');return}pick('restore')};$('file-picker').onchange=()=>run(async()=>{const f=$('file-picker').files[0];if(!f)return;await handleBackupFile(f,pendingFileMode)});
-$('folder').onclick=()=>run(selectFolder);$('backup').onclick=()=>run(()=>saveFolder(true));$('download').onclick=()=>run(manualBackup);$('verify').onclick=()=>pick('verify');$('lock').onclick=lock;
-function render(){const list=state.projects.filter(p=>p.id!==0);const stats=$('stats');stats.replaceChildren();for(const [n,label] of [[list.length,'Projetos'],[list.filter(p=>p.status==='Em andamento').length,'Em andamento'],[list.filter(p=>p.status==='Planejado'||p.status==='Em pausa').length,'Planejados / em pausa']]){const box=el('div',undefined,'stat');box.append(el('strong',n),el('small',label));stats.append(box)}$('backup-status').textContent=(record.mode==='manual'?'Cópia manual conferida · revisão ':'Backup em pasta conferido · revisão ')+state.revision+' · '+(record.confirmedAt?new Date(record.confirmedAt).toLocaleString('pt-BR'):'');renderList()}
+$('folder').onclick=()=>run(selectFolder);$('backup').onclick=()=>run(()=>revalidateOrSave(true));$('download').onclick=()=>run(manualBackup);$('verify').onclick=()=>pick('verify');$('lock').onclick=lock;
+function render(){const list=state.projects.filter(p=>p.id!==0);const stats=$('stats');stats.replaceChildren();for(const [n,label] of [[list.length,'Projetos'],[list.filter(p=>p.status==='Em andamento').length,'Em andamento'],[list.filter(p=>p.status==='Planejado'||p.status==='Em pausa').length,'Planejados / em pausa']]){const box=el('div',undefined,'stat');box.append(el('strong',n),el('small',label));stats.append(box)}$('backup-status').textContent=(record.mode==='manual'?'Cópia manual conferida · revisão ':'Último backup conferido · revisão ')+state.revision+' · '+(record.confirmedAt?new Date(record.confirmedAt).toLocaleString('pt-BR'):'');const old=$('folder-verify-now');if(old)old.remove();if(folder){const b=button('Autorizar / verificar pasta',verifyFolderFromDashboard);b.id='folder-verify-now';$('backup-status').insertAdjacentElement('afterend',b)}if(record.mode==='folder')$('backup-status').textContent+=' · pasta não verificada nesta abertura';renderList()}
 function renderList(){if(!state)return;const q=$('search').value.toLocaleLowerCase(), filter=$('filter').value, box=$('projects');box.replaceChildren();const list=state.projects.filter(p=>(!filter||p.status===filter)&&[projectId(p.id),...defs.map(([k])=>p[k])].join(' ').toLocaleLowerCase().includes(q)).sort((a,b)=>a.id-b.id);for(const p of list){const c=el('article',undefined,'project');c.append(el('p',projectId(p.id),'eyebrow'),el('h2',p.name||'Sem nome'),el('span',p.status,'tag'),el('p',[p.type,p.version&&'v'+p.version,p.services].filter(Boolean).join(' · '),'muted'),el('p',p.current||p.description||'Nenhuma descrição registrada.'));const actions=el('div',undefined,'actions');actions.append(button('Abrir projeto',()=>edit(p.id)));for(const [name,url] of [['Site',p.site],['GitHub',p.repo]]){if(/^https?:\/\//i.test(url||''))actions.append(button(name,()=>window.open(url,'_blank','noopener,noreferrer')))}c.append(actions);box.append(c)}if(!list.length)box.append(el('p','Nenhum projeto encontrado.','muted'))}
 $('search').oninput=renderList;$('filter').onchange=renderList;$('new').onclick=()=>edit(null);$('cancel').onclick=()=>{if(confirm('Descartar alterações não salvas?')){draft=null;render();show('dashboard')}};
 function pair(container,obj,secret=false){const row=el('div',undefined,'pair');const a=el('label','Nome');const k=el('input');k.value=obj.name||'';k.placeholder=secret?'Ex.: Token API':'Ex.: Limite de requisições';a.append(k);const b=el('label','Valor');const v=el(secret?'input':'textarea');if(secret)v.type='password';v.autocomplete='off';v.value=obj.value||'';b.append(v);const actions=el('div',undefined,'actions');if(secret)actions.append(button('Mostrar',()=>{v.type=v.type==='password'?'text':'password'}));actions.append(button('Remover',()=>{if(confirm('Remover este campo?'))row.remove()}));row.append(a,b,actions);container.append(row)}
