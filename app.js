@@ -386,7 +386,7 @@ function renderMonitoring(out,p){
   for(const x of list){const label=x.name.split(' / ').slice(1).join(' / ');if(label==='Observação em')continue;
    if(/^(Commit observado|Implantação observada)$/.test(label)&&String(x.value).length>16){
     const field=el('div',undefined,'read-field');field.append(el('h3',label));const row=el('div',undefined,'monitor-id');const value=el('code',String(x.value).slice(0,12)+'…');value.title=String(x.value);row.append(value,button('Copiar',async()=>{try{await navigator.clipboard.writeText(String(x.value));msg('Identificador completo copiado.')}catch{msg('Abra o identificador completo abaixo para copiar.')}}));field.append(row);const full=el('details');full.append(el('summary','Ver identificador completo'),el('p',String(x.value),'read-text'));field.append(full);grid.append(field)
-   }else readField(grid,label,/^Data da? /.test(label)?monitorDate(x.value):x.value)
+   }else readField(grid,label,/^Data d[ao] /.test(label)?monitorDate(x.value):x.value)
   }
   section.append(grid);out.append(section)
  }
@@ -450,7 +450,7 @@ async function renderSync(){
  if(m.id===syncMessages[0].id){
   if(m.kind==='report')row.append(button('Revisar relatório',()=>{$('import').onclick();$('import-text').value=m.payload;previewImport()}));
   else{const d=el('details');d.append(el('summary','Consultar observação'),el('pre',m.payload,'history-content'));row.append(d)}
-  row.append(button('Dispensar mensagem',async()=>{if(!confirm('Dispensar esta mensagem sem aplicar? Ela deixará de aparecer neste dispositivo.'))return;await syncWrite({...syncConfig,cursor:m.id});syncMessages=syncMessages.slice(1);syncBadge();await renderSync()}))
+  row.append(button('Dispensar mensagem',async()=>{if(!confirm('Dispensar esta mensagem sem aplicar? Ela deixará de aparecer neste dispositivo.'))return;await syncWrite({...syncConfig,cursor:m.id});syncMessages=syncMessages.slice(1);syncPendingBackup=false;syncBadge();await renderSync()}))
  }else row.append(el('p','Processe a mensagem anterior primeiro.','muted'));
  out.append(row)}
 }
@@ -482,7 +482,7 @@ $('template').onclick=()=>run(async()=>{
 });
 for(const e of ['pointerdown','keydown'])document.addEventListener(e,resetLock,{passive:true});
 let swRegistration=null;
-$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 01. Se houver nova versão, o aplicativo avisará.')});
+$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 02. Se houver nova versão, o aplicativo avisará.')});
 (async()=>{try{
  if(!crypto.subtle||!window.indexedDB)throw Error('Abra por HTTPS ou localhost em navegador compatível.');
  db=await dbOpen();record=await dbGet('record');folder=await dbGet('folder');authUI();
