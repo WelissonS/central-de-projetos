@@ -141,7 +141,7 @@ function initial(){const p=newProject(0);Object.assign(p,{name:'Central de Proje
 $('auth-form').addEventListener('submit',e=>{e.preventDefault();run(async()=>{const password=$('password').value;if(!record){if(password.length<12||password!==$('repeat').value)throw Error('Use pelo menos 12 caracteres e confirme a senha.');const salt=b64(crypto.getRandomValues(new Uint8Array(16)));const k=await derive(password,salt), s=normalizeState(initial()), envelope=await seal(s,k,salt), r={envelope,confirmed:null};await replaceRecord(null,r);record=r;state=s;key=k}else{const k=await derive(password,record.envelope.salt);const s=await unseal(record.envelope,k);state=s;key=k}$('password').value='';$('repeat').value='';resetLock();await gateOrDash(true)})});
 $('restore-start').onclick=()=>{if(!$('password').value){msg('Digite a senha mestra do backup antes de selecionar o arquivo.');return}pick('restore')};$('file-picker').onchange=()=>run(async()=>{const f=$('file-picker').files[0];if(!f)return;await handleBackupFile(f,pendingFileMode)});
 $('folder').onclick=()=>run(selectFolder);$('backup').onclick=()=>run(()=>revalidateOrSave(true));$('download').onclick=()=>run(manualBackup);$('verify').onclick=()=>pick('verify');$('lock').onclick=lock;$('security-open').onclick=()=>run(securitySettings);
-function render(){const list=state.projects.filter(p=>p.id!==0);const stats=$('stats');stats.replaceChildren();for(const [n,label] of [[list.length,'Projetos'],[list.filter(p=>p.status==='Em andamento').length,'Em andamento'],[list.filter(p=>p.status==='Planejado'||p.status==='Em pausa').length,'Planejados / em pausa']]){const box=el('div',undefined,'stat');box.append(el('strong',n),el('small',label));stats.append(box)}$('backup-status').textContent=(record.mode==='manual'?'Cópia manual conferida · revisão ':'Último backup conferido · revisão ')+state.revision+' · '+(record.confirmedAt?new Date(record.confirmedAt).toLocaleString('pt-BR'):'');const old=$('folder-verify-now');if(old)old.remove();if(folder){const b=button('Autorizar / verificar pasta',verifyFolderFromDashboard);b.id='folder-verify-now';$('backup-status').insertAdjacentElement('afterend',b)}if(record.mode==='folder')$('backup-status').textContent+=' · conferência física sob demanda';renderList()}
+function render(){syncBadge();const list=state.projects.filter(p=>p.id!==0);const stats=$('stats');stats.replaceChildren();for(const [n,label] of [[list.length,'Projetos'],[list.filter(p=>p.status==='Em andamento').length,'Em andamento'],[list.filter(p=>p.status==='Planejado'||p.status==='Em pausa').length,'Planejados / em pausa']]){const box=el('div',undefined,'stat');box.append(el('strong',n),el('small',label));stats.append(box)}$('backup-status').textContent=(record.mode==='manual'?'Cópia manual conferida · revisão ':'Último backup conferido · revisão ')+state.revision+' · '+(record.confirmedAt?new Date(record.confirmedAt).toLocaleString('pt-BR'):'');const old=$('folder-verify-now');if(old)old.remove();if(folder){const b=button('Autorizar / verificar pasta',verifyFolderFromDashboard);b.id='folder-verify-now';$('backup-status').insertAdjacentElement('afterend',b)}if(record.mode==='folder')$('backup-status').textContent+=' · conferência física sob demanda';renderList()}
 function statusClass(s){return ({'Em andamento':'status-active','Em pausa':'status-paused','Planejado':'status-planned','Finalizado':'status-done','Arquivado':'status-archived'})[s]||''}
 function customValue(p,pattern){return (p.custom||[]).find(x=>pattern.test(x.name||''))?.value||''}
 function shortText(value,max=150){const t=String(value||'').replace(/\s+/g,' ').trim();return t.length>max?t.slice(0,max-1).trimEnd()+'…':t}
@@ -343,6 +343,7 @@ $('apply').onclick=()=>run(async()=>{
 });
 const SYNC_URL='https://central-projetos-sync.welissonsantos-wsgj.workers.dev';
 let syncConfig=null,syncMessages=[],syncLastCheck=0,syncNext=0;
+function syncBadge(){const b=$('sync-open');if(b)b.textContent='Integração e monitoramento'+(syncMessages.length?' · '+syncMessages.length+' pendente(s)':'')}
 const MONITOR_FIELDS={GitHub:{branch:'Branch',commit:'Commit observado',commit_at:'Data do commit',visibility:'Visibilidade',archived:'Arquivado'},Cloudflare:{worker:'Worker',deployment:'Implantação observada',deploy_at:'Data da implantação',traffic:'Tráfego',db_count:'Registros no D1'},Render:{service:'Serviço',deployment:'Implantação observada',deploy_at:'Data da implantação',status:'Estado da implantação'}};
 async function syncRead(){
  if(syncConfig?.vaultId===state.vaultId)return syncConfig;
@@ -382,7 +383,7 @@ async function syncFetch(c){
 async function syncPull(manual=false){
  if(!key||dirty())return;
  const c=await syncRead();if(!c||(!manual&&!c.automatic))return;
- const received=await syncFetch(c);syncLastCheck=Date.now();syncNext=syncLastCheck+5*60000;syncMessages=received;
+ const received=await syncFetch(c);syncLastCheck=Date.now();syncNext=syncLastCheck+5*60000;syncMessages=received;syncBadge();
  // Process only the contiguous prefix of confirmed or automatically applicable messages.
  const next=clone(state),applied=[], consumed=[];
  for(const m of received){
@@ -403,7 +404,7 @@ async function syncPull(manual=false){
  }
  if(applied.length){await mutate(next);if(dirty()){if(manual)msg('Observações registradas. Confirme o backup antes de concluir a sincronização.');return}}
  if(consumed.length){await syncWrite({...c,cursor:consumed.at(-1)});syncMessages=received.filter(m=>m.id>consumed.at(-1))}
- if(screen==='sync-panel')await renderSync();
+ syncBadge();if(screen==='sync-panel')await renderSync();
  if(manual)msg(applied.length?applied.length+' observações de serviços registradas.':syncMessages.length?'Mensagens aguardando revisão.':'Caixa de entrada consultada. Nenhuma pendência.');
 }
 async function openSync(){show('sync-panel');await renderSync()}
@@ -419,7 +420,7 @@ async function renderSync(){
  if(m.id===syncMessages[0].id){
   if(m.kind==='report')row.append(button('Revisar relatório',()=>{$('import').onclick();$('import-text').value=m.payload;previewImport()}));
   else{const d=el('details');d.append(el('summary','Consultar observação'),el('pre',m.payload,'history-content'));row.append(d)}
-  row.append(button('Dispensar mensagem',async()=>{if(!confirm('Dispensar esta mensagem sem aplicar? Ela deixará de aparecer neste dispositivo.'))return;await syncWrite({...syncConfig,cursor:m.id});syncMessages=syncMessages.slice(1);await renderSync()}))
+  row.append(button('Dispensar mensagem',async()=>{if(!confirm('Dispensar esta mensagem sem aplicar? Ela deixará de aparecer neste dispositivo.'))return;await syncWrite({...syncConfig,cursor:m.id});syncMessages=syncMessages.slice(1);syncBadge();await renderSync()}))
  }else row.append(el('p','Processe a mensagem anterior primeiro.','muted'));
  out.append(row)}
 }
@@ -431,7 +432,7 @@ $('sync-enable').onclick=()=>run(async()=>{
  const c={token,vaultId:state.vaultId,cursor:0,automatic:true};await syncWrite(c);await renderSync();await syncPull(true)
 });
 $('sync-copy').onclick=()=>run(async()=>{const c=await syncRead();if(!c)return;const code=await syncCode(c);try{await navigator.clipboard.writeText(code);msg('Identificador copiado. Envie apenas este identificador ao chat da Central.')}catch{msg('Selecione e copie o identificador exibido.')}});
-$('sync-off').onclick=()=>run(async()=>{if(!confirm('Desvincular esta caixa de entrada? O identificador e a chave local serão descartados. Mensagens anteriores permanecerão no Cloudflare até limpeza administrativa.'))return;if(!await masterCheck('Desvincular integração'))return;await dbPut('sync-local-v1',null);syncConfig=null;syncMessages=[];syncLastCheck=0;await renderSync()});
+$('sync-off').onclick=()=>run(async()=>{if(!confirm('Desvincular esta caixa de entrada? O identificador e a chave local serão descartados. Mensagens anteriores permanecerão no Cloudflare até limpeza administrativa.'))return;if(!await masterCheck('Desvincular integração'))return;await dbPut('sync-local-v1',null);syncConfig=null;syncMessages=[];syncLastCheck=0;syncBadge();await renderSync()});
 $('sync-auto').onchange=()=>run(async()=>{const c=await syncRead();if(c){await syncWrite({...c,automatic:$('sync-auto').checked});await renderSync()}});
 $('sync-pull').onclick=()=>run(()=>syncPull(true));
 setInterval(()=>{if(!key||busy||dirty()||document.hidden||screen!=='dashboard'||Date.now()<syncNext)return;syncNext=Date.now()+5*60000;run(async()=>{try{await syncPull(false)}catch{/* Offline: local access continues; manual sync displays errors. */}})},15000);
@@ -450,7 +451,7 @@ $('template').onclick=()=>run(async()=>{
 });
 for(const e of ['pointerdown','keydown'])document.addEventListener(e,resetLock,{passive:true});
 let swRegistration=null;
-$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 01. Se houver nova versão, o aplicativo avisará.')});
+$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 02. Se houver nova versão, o aplicativo avisará.')});
 (async()=>{try{
  if(!crypto.subtle||!window.indexedDB)throw Error('Abra por HTTPS ou localhost em navegador compatível.');
  db=await dbOpen();record=await dbGet('record');folder=await dbGet('folder');authUI();
