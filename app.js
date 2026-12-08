@@ -290,7 +290,7 @@ function parseReport(raw){
 function normIdentity(s){return String(s||'').trim().toLowerCase().replace(/\/+$/,'').replace(/\.git$/,'')}
 function reportMatches(data){
  if(!data)return [];
- return state.projects.filter(p=>p.id!==0&&((data.repo&&p.repo&&normIdentity(data.repo)===normIdentity(p.repo))||(data.name&&normIdentity(data.name)===normIdentity(p.name))||(data.site&&p.site&&normIdentity(data.site)===normIdentity(p.site))))
+ return state.projects.filter(p=>((data.repo&&p.repo&&normIdentity(data.repo)===normIdentity(p.repo))||(data.name&&normIdentity(data.name)===normIdentity(p.name))||(data.site&&p.site&&normIdentity(data.site)===normIdentity(p.site))))
 }
 function previewImport(){
  const raw=$('import-text').value.trim(),out=$('import-preview');out.replaceChildren();if(!raw)return;
@@ -451,7 +451,7 @@ $('template').onclick=()=>run(async()=>{
 });
 for(const e of ['pointerdown','keydown'])document.addEventListener(e,resetLock,{passive:true});
 let swRegistration=null;
-$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 02. Se houver nova versão, o aplicativo avisará.')});
+$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 03. Se houver nova versão, o aplicativo avisará.')});
 (async()=>{try{
  if(!crypto.subtle||!window.indexedDB)throw Error('Abra por HTTPS ou localhost em navegador compatível.');
  db=await dbOpen();record=await dbGet('record');folder=await dbGet('folder');authUI();
