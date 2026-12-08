@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.2.0', SCHEMA=1, $=id=>document.getElementById(id), enc=new TextEncoder(), dec=new TextDecoder();
+const VERSION='1.2.1', SCHEMA=1, $=id=>document.getElementById(id), enc=new TextEncoder(), dec=new TextDecoder();
 const sections=['auth','gate','dashboard','project-view','editor','import-panel','storage-panel','recovery-panel']; const statuses=['Em andamento','Em pausa','Planejado','Finalizado','Arquivado'];
 const defs=[['name','Nome do projeto'],['type','Tipo (HTML, site, add-on, radar...)'],['status','Status','select'],['version','Versão atual'],['created','Data de início','date'],['services','Serviços utilizados'],['repo','Repositório GitHub'],['site','URL publicada'],['account','Conta utilizada (sem senha)'],['limits','Limitações / plano','area'],['description','Objetivo do projeto','area'],['done','O que já foi feito','area'],['current','Onde paramos','area'],['next','Próximas etapas / pendências','area'],['notes','Observações técnicas / links adicionais','area']];
 let db, record, key, state, folder, draft, pendingFileMode, busy=false, lockTimer, editingIndex=-1;
@@ -7,7 +7,7 @@ const now=()=>new Date().toISOString(), clone=x=>JSON.parse(JSON.stringify(x)), 
 const b64=b=>{let s='';const a=new Uint8Array(b);for(let i=0;i<a.length;i+=32768)s+=String.fromCharCode(...a.subarray(i,i+32768));return btoa(s)};const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
 function button(text,fn,cls='secondary'){const b=el('button',text,cls);b.type='button';b.addEventListener('click',()=>run(fn));return b}
-let screen='auth', viewedId=null;
+let screen='auth', viewedId=null, trusted=null, secretsOpened=false, editTab='Visão geral';
 function armBack(){if(history.state?.centralBack!==true)history.pushState({centralBack:true},'')}
 function show(id){
  document.getElementById('back-clean')?.remove();
@@ -18,8 +18,8 @@ function show(id){
  window.scrollTo(0,0)
 }
 function leaveEditor(){
- if(!confirm('Descartar alterações não salvas?'))return;
- draft=null;
+ if(editorChanged()&&!confirm('Descartar alterações não salvas?'))return;
+ draft=null;secretsOpened=false;
  for(const id of ['fields','custom','secrets','attachments','history'])$(id).replaceChildren();
  $('note').value='';$('attach').value='';
  if(viewedId!==null&&state.projects.some(p=>p.id===viewedId))openProject(viewedId);else{render();show('dashboard')}
@@ -59,6 +59,7 @@ async function revalidateOrSave(ask=false){
 async function gateOrDash(auto=false){
  if(!key)return;
  if(state.appVersion!==VERSION||!state.vaultId){const next=clone(state);normalizeState(next);const central=next.projects.find(p=>p.id===0);if(central){central.version=VERSION;
+ if(central.current==='Versão 1.2.0: cartões compactos, ficha de leitura em abas, histórico recolhido e navegação interna.')central.current='Versão 1.2.1: acesso confiável opcional, revisão de importações, segurança de credenciais e melhorias de interface.';
  if(central.current==='Versão 1.1.0: estrutura local de pastas, histórico, backups e orçamento. Publicação ainda não confirmada.')central.current='Versão 1.2.0: cartões compactos, ficha de leitura em abas, histórico recolhido e navegação interna.';
  if(central.services==='GitHub Pages (publicação prevista)')central.services='GitHub Pages';
  if(!central.repo)central.repo='https://github.com/WelissonS/central-de-projetos';
@@ -87,20 +88,64 @@ function backupText(){return JSON.stringify(record.envelope)}
 function download(blob,name){const a=el('a');const u=URL.createObjectURL(blob);a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),30000)}
 function pick(mode){pendingFileMode=mode;$('file-picker').value='';$('file-picker').click()}
 function authUI(){show('auth');$('password').value='';$('repeat').value='';$('repeat-label').hidden=!!record;$('repeat').required=!record;$('auth-title').textContent=record?'Desbloquear seus projetos.':'Seu espaço de projetos.';$('auth-text').textContent=record?'Digite a senha mestra para acessar seu arquivo local.':'Crie uma senha mestra. Seus dados e backups ficam criptografados no aparelho, não no GitHub.';$('auth-submit').textContent=record?'Desbloquear':'Criar arquivo local';$('restore-start').hidden=!!record;$('restore-folder').hidden=!!record}
-function resetLock(){clearTimeout(lockTimer);if(key)lockTimer=setTimeout(lock,10*60*1000)}
-function lock(){if(busy){resetLock();return}clearTimeout(lockTimer);key=null;state=null;draft=null;viewedId=null;$('view-title').textContent='';$('view-id').textContent='';$('view-tabs').replaceChildren();$('view-body').replaceChildren();$('edit-title').textContent='';$('edit-id').textContent='';for(const id of ['fields','custom','secrets','attachments','history','projects','stats','target','storage-details','recovery-details','export-project'])$(id).replaceChildren();for(const id of ['note','import-text','search','attach','import-file'])$(id).value='';msg();authUI()}
+function resetLock(){
+ clearTimeout(lockTimer);if(!key)return;
+ if(trusted?.mode==='device')return;
+ const delay=trusted?Math.max(1000,trusted.expires-Date.now()):10*60*1000;
+ lockTimer=setTimeout(()=>lock(),delay)
+}
+async function masterCheck(title='Confirme sua senha mestra'){
+ const d=el('dialog',undefined,'panel narrow'),form=el('form'),input=el('input'),label=el('label','Senha mestra'),actions=el('div',undefined,'actions'),ok=el('button','Confirmar'),cancel=el('button','Cancelar','secondary'),status=el('p','','warn');
+ input.type='password';input.required=true;input.autocomplete='current-password';label.append(input);ok.type='submit';cancel.type='button';actions.append(ok,cancel);form.append(el('h2',title),label,actions,status);d.append(form);document.body.append(d);
+ return new Promise(resolve=>{
+  let settled=false;function finish(value){if(settled)return;settled=true;input.value='';d.close();d.remove();resolve(value)}
+  cancel.onclick=()=>finish(null);d.addEventListener('cancel',e=>{e.preventDefault();finish(null)});
+  form.onsubmit=async e=>{e.preventDefault();ok.disabled=true;cancel.disabled=true;try{const k=await derive(input.value,record.envelope.salt);await unseal(record.envelope,k);finish(k)}catch(err){if(!settled)status.textContent='Senha incorreta ou arquivo indisponível.'}finally{input.value='';ok.disabled=false;cancel.disabled=false}};
+  d.showModal();input.focus()
+ })
+}
+async function securitySettings(){
+ const d=el('dialog',undefined,'panel narrow'),select=el('select'),label=el('label','Solicitar senha'),actions=el('div',undefined,'actions'),save=el('button','Aplicar'),cancel=el('button','Fechar','secondary');
+ for(const [v,t] of [['always','A cada abertura (padrão)'],['day','Uma vez por dia'],['week','Uma vez por semana'],['device','Lembrar deste dispositivo']]){const o=el('option',t);o.value=v;select.append(o)}
+ select.value=trusted?.mode||'always';label.append(select);actions.append(save,cancel);
+ d.append(el('h2','Segurança e acesso'),el('p','A chave de desbloqueio pode ficar no armazenamento local deste navegador. Quem tiver acesso ao tablet desbloqueado ou ao navegador comprometido poderá ter acesso aos dados. Os backups continuam criptografados com a senha mestra.'),label,el('p','Bloquear remove a confiança local e exige a senha na próxima abertura. Não é autenticação biométrica nem proteção contra código malicioso.','muted'),actions);document.body.append(d);
+ const mode=await new Promise(resolve=>{function close(v){d.close();d.remove();resolve(v)}save.onclick=()=>close(select.value);cancel.onclick=()=>close(null);d.addEventListener('cancel',e=>{e.preventDefault();close(null)});d.showModal()});
+ if(mode===null)return;
+ if(mode==='always'){await dbPut('trusted-access',null);trusted=null;resetLock();msg('A senha será solicitada a cada abertura.');return}
+ const k=await masterCheck('Autorizar dispositivo confiável');if(!k)return;
+ const expires=mode==='device'?null:Date.now()+(mode==='day'?86400000:604800000);
+ const item={mode,expires,key:k,salt:record.envelope.salt,vaultId:state.vaultId};
+ await dbPut('trusted-access',item);
+ const check=await dbGet('trusted-access');if(!check?.key)throw Error('O navegador não conseguiu guardar a chave local.');
+ trusted=item;resetLock();msg('Dispositivo confiável ativado. A senha mestra continua necessária para recuperação e credenciais.');
+}
+async function tryTrusted(){
+ const t=await dbGet('trusted-access');if(!t)return false;
+ if(!record||t.salt!==record.envelope.salt||!['day','week','device'].includes(t.mode)||(t.mode!=='device'&&(!Number.isFinite(t.expires)||Date.now()>=t.expires))){await dbPut('trusted-access',null);return false}
+ try{const s=await unseal(record.envelope,t.key);if(s.vaultId!==t.vaultId)throw Error('Cofre diferente');state=s;key=t.key;trusted=t;resetLock();return true}catch{await dbPut('trusted-access',null);return false}
+}
+async function lock(){
+ if(busy){resetLock();return}
+ clearTimeout(lockTimer);trusted=null;key=null;state=null;draft=null;viewedId=null;secretsOpened=false;
+ $('view-title').textContent='';$('view-id').textContent='';$('view-tabs').replaceChildren();$('view-body').replaceChildren();$('edit-title').textContent='';$('edit-id').textContent='';
+ for(const id of ['fields','custom','secrets','attachments','history','projects','stats','target','storage-details','recovery-details','export-project','import-preview'])$(id).replaceChildren();
+ for(const id of ['note','import-text','search','attach','import-file'])$(id).value='';
+ msg();authUI();$('auth-submit').disabled=true;
+ try{await dbPut('trusted-access',null)}catch{msg('Não foi possível revogar a chave lembrada. Revise o armazenamento do navegador antes de fechar.')}finally{$('auth-submit').disabled=false}
+}
 function newProject(n){return {id:n,name:'',type:'',status:'Em andamento',version:'',created:'',services:'',repo:'',site:'',account:'',limits:'',description:'',done:'',current:'',next:'',notes:'',custom:[],secrets:[],attachments:[],history:[],updated:now()}}
 function initial(){const p=newProject(0);Object.assign(p,{name:'Central de Projetos',type:'Site / PWA',version:VERSION,created:'2026-12-08',services:'GitHub Pages (publicação prevista)',description:'Central pessoal para organizar todos os projetos, arquivos, credenciais e histórico.',current:'Versão 1.1.0: estrutura local de pastas, histórico, backups e orçamento. Publicação ainda não confirmada.',next:'Publicar, instalar, selecionar a pasta principal e testar a restauração. Integrações externas previstas para 1.2.0.',history:[{at:now(),note:'Criação da Central — Projeto 00.'}]});return {schema:1,revision:1,nextId:1,vaultId:crypto.randomUUID(),budgetGB:10,appVersion:VERSION,updated:now(),projects:[p]}}
 $('auth-form').addEventListener('submit',e=>{e.preventDefault();run(async()=>{const password=$('password').value;if(!record){if(password.length<12||password!==$('repeat').value)throw Error('Use pelo menos 12 caracteres e confirme a senha.');const salt=b64(crypto.getRandomValues(new Uint8Array(16)));const k=await derive(password,salt), s=normalizeState(initial()), envelope=await seal(s,k,salt), r={envelope,confirmed:null};await replaceRecord(null,r);record=r;state=s;key=k}else{const k=await derive(password,record.envelope.salt);const s=await unseal(record.envelope,k);state=s;key=k}$('password').value='';$('repeat').value='';resetLock();await gateOrDash(true)})});
 $('restore-start').onclick=()=>{if(!$('password').value){msg('Digite a senha mestra do backup antes de selecionar o arquivo.');return}pick('restore')};$('file-picker').onchange=()=>run(async()=>{const f=$('file-picker').files[0];if(!f)return;await handleBackupFile(f,pendingFileMode)});
-$('folder').onclick=()=>run(selectFolder);$('backup').onclick=()=>run(()=>revalidateOrSave(true));$('download').onclick=()=>run(manualBackup);$('verify').onclick=()=>pick('verify');$('lock').onclick=lock;
+$('folder').onclick=()=>run(selectFolder);$('backup').onclick=()=>run(()=>revalidateOrSave(true));$('download').onclick=()=>run(manualBackup);$('verify').onclick=()=>pick('verify');$('lock').onclick=lock;$('security-open').onclick=()=>run(securitySettings);
 function render(){const list=state.projects.filter(p=>p.id!==0);const stats=$('stats');stats.replaceChildren();for(const [n,label] of [[list.length,'Projetos'],[list.filter(p=>p.status==='Em andamento').length,'Em andamento'],[list.filter(p=>p.status==='Planejado'||p.status==='Em pausa').length,'Planejados / em pausa']]){const box=el('div',undefined,'stat');box.append(el('strong',n),el('small',label));stats.append(box)}$('backup-status').textContent=(record.mode==='manual'?'Cópia manual conferida · revisão ':'Último backup conferido · revisão ')+state.revision+' · '+(record.confirmedAt?new Date(record.confirmedAt).toLocaleString('pt-BR'):'');const old=$('folder-verify-now');if(old)old.remove();if(folder){const b=button('Autorizar / verificar pasta',verifyFolderFromDashboard);b.id='folder-verify-now';$('backup-status').insertAdjacentElement('afterend',b)}if(record.mode==='folder')$('backup-status').textContent+=' · conferência física sob demanda';renderList()}
+function statusClass(s){return ({'Em andamento':'status-active','Em pausa':'status-paused','Planejado':'status-planned','Finalizado':'status-done','Arquivado':'status-archived'})[s]||''}
 function customValue(p,pattern){return (p.custom||[]).find(x=>pattern.test(x.name||''))?.value||''}
 function shortText(value,max=150){const t=String(value||'').replace(/\s+/g,' ').trim();return t.length>max?t.slice(0,max-1).trimEnd()+'…':t}
 function versionParts(p){
  const official=customValue(p,/^versão oficial$/i);
  const experimental=customValue(p,/^versão experimental(?: atual)?$/i);
- return {official:official||(!experimental?shortText(p.version,90):''),experimental,explicit:!!official}
+ return {official:official||(!experimental?shortText(p.version,90):''),experimental:experimental.replace(/\bExperimental\b\s*/i,'').trim(),explicit:!!official}
 }
 function addLinks(parent,p){for(const [name,url] of [['Site',p.site],['GitHub',p.repo]])if(/^https?:\/\//i.test(url||''))parent.append(button(name,()=>window.open(url,'_blank','noopener,noreferrer')))}
 function renderList(){
@@ -109,7 +154,7 @@ function renderList(){
  const list=state.projects.filter(p=>(!filter||p.status===filter)&&[projectId(p.id),...defs.map(([k])=>p[k])].join(' ').toLocaleLowerCase().includes(q)).sort((a,b)=>a.id-b.id);
  for(const p of list){
   const c=el('article',undefined,'project compact-project'),v=versionParts(p);
-  c.append(el('p',projectId(p.id),'eyebrow'),el('h2',p.name||'Sem nome'),el('span',p.status,'tag'),el('p',shortText(p.type,75)||'Tipo não informado','muted card-type'));
+  c.append(el('p',projectId(p.id),'eyebrow'),el('h2',p.name||'Sem nome'),el('span',p.status,'tag '+statusClass(p.status)),el('p',shortText(p.type,75)||'Tipo não informado','muted card-type'));
   if(v.official)c.append(el('p',(v.explicit?'Oficial: ':'Versão: ')+shortText(v.official,65),'card-version'));
   if(v.experimental)c.append(el('p','Experimental: '+shortText(v.experimental,85),'card-version'));
   const phase=customValue(p,/^fase de continuidade$/i)||p.current||p.description;
@@ -123,8 +168,11 @@ function renderList(){
 function readField(parent,label,value,expand=false){
  const t=String(value||'').trim();if(!t)return;
  const item=el(expand?'details':'div',undefined,'read-field');
- if(expand){item.append(el('summary',label),el('p',t,'read-text'))}
- else{item.append(el('h3',label),el('p',t,'read-text'))}
+ const content=el('div',undefined,'read-text');
+ if(/^https?:\/\/[^\s]+$/i.test(t)){const link=el('a',t);link.href=t;link.target='_blank';link.rel='noopener noreferrer';content.append(link)}
+ else if(/^\d+\.\s/m.test(t)&&label.toLowerCase().includes('etapa')){const parts=t.split(/\n(?=\d+\.\s)/);for(const part of parts)content.append(el('p',part,'step-paragraph'))}
+ else content.textContent=t;
+ if(expand)item.append(el('summary',label),content);else item.append(el('h3',label),content);
  parent.append(item)
 }
 function renderHistory(parent,p){
@@ -136,7 +184,8 @@ function renderHistory(parent,p){
   const d=el('details',undefined,'history-item');
   const stamp=new Date(h.at).toLocaleString('pt-BR');
   d.append(el('summary',stamp+' · '+(imported?'Relatório importado':shortText(note,100)||'Atualização')));
-  d.append(el('pre',note,'history-content'));
+  if(imported){try{let data=JSON.parse(note.slice('Relatório importado:'.length).trim());data=data.project||data;const v=versionParts(data);readField(d,'Projeto',data.name);readField(d,'Status registrado',data.status);readField(d,'Versão oficial / informada',v.official);readField(d,'Versão experimental',v.experimental);readField(d,'Situação registrada',customValue(data,/^fase de continuidade$/i)||shortText(data.current,280));if(h.changes?.length)readField(d,'Campos alterados',h.changes.join(', '));}catch{}}
+ const rawDetails=el('details',undefined,'read-field');rawDetails.append(el('summary',imported?'Consultar relatório original':'Consultar detalhes'),el('pre',note,'history-content'));d.append(rawDetails);
   if(imported)d.append(button('Baixar relatório original',()=>{if(confirm('O relatório pode conter informações privadas. Baixar para uso local?')){const raw=note.slice('Relatório importado:'.length).trimStart();let ext='txt';try{JSON.parse(raw);ext='json'}catch{}download(new Blob([raw],{type:ext==='json'?'application/json':'text/plain;charset=utf-8'}),'relatorio-'+String(p.id).padStart(2,'0')+'.'+ext)}}));
   parent.append(d)
  }
@@ -144,7 +193,7 @@ function renderHistory(parent,p){
 const VIEW_TABS=['Visão geral','Infraestrutura','Desenvolvimento','Arquivos','Histórico','Credenciais'];
 function openProject(id,tab='Visão geral'){
  const p=state?.projects.find(x=>x.id===id);if(!p)return;
- viewedId=id;$('view-id').textContent=projectId(p.id);$('view-title').textContent=p.name||'Sem nome';$('view-status').textContent=p.status;
+ viewedId=id;$('view-id').textContent=projectId(p.id);$('view-title').textContent=p.name||'Sem nome';$('view-status').textContent=p.status;$('view-status').className='tag '+statusClass(p.status);
  show('project-view');renderProjectTab(p,tab)
 }
 function renderProjectTab(p,tab){
@@ -157,7 +206,7 @@ function renderProjectTab(p,tab){
   readField(info,'Versão experimental',v.experimental);
   readField(info,'Tipo',p.type);
   readField(info,'Data de início',p.created||'Não informada');
-  readField(info,'Última atualização',p.updated?new Date(p.updated).toLocaleString('pt-BR'):'Não informada');
+  readField(info,'Última atualização do cadastro',p.updated?new Date(p.updated).toLocaleString('pt-BR'):'Não informada');
   out.append(info);
   const phase=customValue(p,/^fase de continuidade$/i);
   if(phase)readField(out,'Situação atual',phase);
@@ -166,7 +215,8 @@ function renderProjectTab(p,tab){
   readField(out,'Próximas etapas',p.next,p.next?.length>400);
   const links=el('div',undefined,'actions');addLinks(links,p);out.append(links)
  }else if(tab==='Infraestrutura'){
-  readField(out,'Serviços utilizados',p.services);
+  if(p.services){const services=el('div',undefined,'read-field');services.append(el('h3','Serviços e fontes informados'));for(const part of p.services.split(/;\s*/).filter(Boolean))services.append(el('p',part,'service-line'));out.append(services)}
+  for(const x of p.custom||[])if(/^(branch|blob|criação do repositório|worker|última implantação|base d1|verificação pela central|escopo da consulta)/i.test(x.name))readField(out,x.name,x.value,String(x.value||'').length>280);
   readField(out,'Repositório GitHub',p.repo);
   readField(out,'URL publicada',p.site);
   readField(out,'Conta utilizada (sem senha)',p.account);
@@ -179,17 +229,17 @@ function renderProjectTab(p,tab){
   readField(out,'Próximas etapas / pendências',p.next,true);
   readField(out,'Observações técnicas / links adicionais',p.notes,true);
   out.append(el('h2','Campos adicionais'));
-  for(const x of p.custom||[])readField(out,x.name||'Campo adicional',x.value,String(x.value||'').length>300);
+  for(const x of p.custom||[])if(!/^(versão oficial$|versão experimental(?: atual)?$|fase de continuidade$|arquivo|branch|blob|criação do repositório|worker|última implantação|base d1|verificação pela central|escopo da consulta)/i.test(x.name))readField(out,x.name||'Campo adicional',x.value,String(x.value||'').length>300);
   if(!p.custom?.length)out.append(el('p','Nenhum campo adicional.','muted'))
  }else if(tab==='Arquivos'){
   out.append(el('p','Arquivos efetivamente anexados à Central. Menções no relatório não são anexos.','muted'));
   for(const a of p.attachments){const item=el('div',undefined,'read-field');item.append(el('h3',a.name),el('p',Math.ceil(a.size/1024)+' KB','muted'),button('Baixar',()=>download(new Blob([unb64(a.data)],{type:'application/octet-stream'}),a.name)));out.append(item)}
-  if(!p.attachments.length)out.append(el('p','Nenhum arquivo anexado.','muted'));
+  if(!p.attachments.length)out.append(el('p','Nenhum arquivo anexado.','muted'));out.append(button('+ Anexar arquivos',()=>edit(p.id,'Arquivos')));
   for(const x of p.custom||[])if(/^arquivo/i.test(x.name))readField(out,x.name+' (referência)',x.value);
  }else if(tab==='Histórico'){renderHistory(out,p)}
  else{
   out.append(el('p',p.secrets.length?p.secrets.length+' credencial(is) cadastrada(s). Os valores não são exibidos na consulta.':'Nenhuma credencial cadastrada.','muted'));
-  if(p.secrets.length)out.append(button('Gerenciar credenciais',()=>edit(p.id)));
+  out.append(button(p.secrets.length?'Gerenciar credenciais':'+ Cadastrar credencial',()=>edit(p.id,'Credenciais')));
  }
  if(!out.textContent.trim())out.append(el('p','Nenhuma informação registrada nesta aba.','muted'))
 }
@@ -197,17 +247,95 @@ $('view-back').onclick=()=>{viewedId=null;render();show('dashboard')};
 $('view-edit').onclick=()=>{if(viewedId!==null)edit(viewedId)};
 $('search').oninput=renderList;$('filter').onchange=renderList;$('new').onclick=()=>{viewedId=null;edit(null)};$('cancel').onclick=leaveEditor;
 function pair(container,obj,secret=false){const row=el('div',undefined,'pair');const a=el('label','Nome');const k=el('input');k.value=obj.name||'';k.placeholder=secret?'Ex.: Token API':'Ex.: Limite de requisições';a.append(k);const b=el('label','Valor');const v=el(secret?'input':'textarea');if(secret)v.type='password';v.autocomplete='off';v.value=obj.value||'';b.append(v);const actions=el('div',undefined,'actions');if(secret)actions.append(button('Mostrar',()=>{v.type=v.type==='password'?'text':'password'}));actions.append(button('Remover',()=>{if(confirm('Remover este campo?'))row.remove()}));row.append(a,b,actions);container.append(row)}
+const EDIT_GROUPS={'Visão geral':['name','type','status','version','created','description','current'],'Infraestrutura':['services','repo','site','account','limits'],'Desenvolvimento':['done','next','notes'],'Arquivos':[],'Histórico':[],'Credenciais':[]};
+function selectEditTab(tab){
+ editTab=tab;const nav=$('edit-tabs');nav.replaceChildren();
+ for(const t of VIEW_TABS){const b=el('button',t,'secondary view-tab');b.type='button';b.setAttribute('aria-pressed',String(t===tab));b.onclick=()=>selectEditTab(t);nav.append(b)}
+ const keys=EDIT_GROUPS[tab]||[];
+ for(const l of $('fields').children)l.hidden=!keys.includes(l.dataset.field);
+ $('fields').hidden=!keys.length;
+ for(const [id,t] of [['edit-custom','Desenvolvimento'],['edit-credentials','Credenciais'],['edit-files','Arquivos'],['edit-history','Histórico']])$(id).hidden=t!==tab;
+ $('unlock-secrets').hidden=secretsOpened;
+}
+function editorChanged(){
+ if(!draft)return false;
+ const old=editingIndex>=0?state.projects[editingIndex]:null;
+ if(!old)return [...$('fields').querySelectorAll('input,textarea')].some(x=>x.value.trim())||draft.attachments.length>0||collectPairs('custom').length>0||(secretsOpened&&collectPairs('secrets').length>0)||!!$('note').value.trim();
+ return defs.some(([k])=>$('f-'+k).value.trim()!==String(old[k]||''))||JSON.stringify(collectPairs('custom'))!==JSON.stringify(old.custom)||(secretsOpened&&JSON.stringify(collectPairs('secrets'))!==JSON.stringify(old.secrets))||JSON.stringify(draft.attachments)!==JSON.stringify(old.attachments)||!!$('note').value.trim()
+}
 function collectPairs(id){return [...$(id).querySelectorAll('.pair')].map(r=>{const a=r.querySelectorAll('input,textarea');return {name:a[0].value.trim(),value:a[1].value}}).filter(x=>x.name||x.value)}
-function edit(id){editingIndex=state.projects.findIndex(p=>p.id===id);draft=editingIndex>=0?clone(state.projects[editingIndex]):newProject(state.nextId);$('edit-id').textContent=projectId(draft.id);$('edit-title').textContent=draft.name||'Novo projeto';$('fields').replaceChildren();for(const [k,label,type] of defs){const l=el('label',label,type==='area'?'wide':'');let input;if(type==='select'){input=el('select');for(const s of statuses){const o=el('option',s);o.value=s;input.append(o)}}else{input=el(type==='area'?'textarea':'input');if(type==='date')input.type='date'}input.id='f-'+k;input.value=draft[k]||'';if(k==='name')input.required=true;if(draft.id===0&&['name','version','status'].includes(k))input.readOnly=true;if(draft.id===0&&k==='status')input.disabled=true;l.append(input);$('fields').append(l)}$('custom').replaceChildren();$('secrets').replaceChildren();draft.custom.forEach(x=>pair($('custom'),x));draft.secrets.forEach(x=>pair($('secrets'),x,true));$('note').value='';$('attach').value='';renderAttachments();$('history').replaceChildren();renderHistory($('history'),draft);$('archive').hidden=editingIndex<0||draft.id===0;show('editor')}
-$('add-field').onclick=()=>pair($('custom'),{});$('add-secret').onclick=()=>pair($('secrets'),{},true);
+function edit(id,tab='Visão geral'){editingIndex=state.projects.findIndex(p=>p.id===id);draft=editingIndex>=0?clone(state.projects[editingIndex]):newProject(state.nextId);$('edit-id').textContent=projectId(draft.id);$('edit-title').textContent=draft.name||'Novo projeto';$('fields').replaceChildren();for(const [k,label,type] of defs){const l=el('label',label,type==='area'?'wide':'');let input;if(type==='select'){input=el('select');for(const s of statuses){const o=el('option',s);o.value=s;input.append(o)}}else{input=el(type==='area'||['services','account','version','type'].includes(k)?'textarea':'input');if(type==='date')input.type='date'}input.id='f-'+k;input.value=draft[k]||'';l.dataset.field=k;if(input.tagName==='TEXTAREA'){input.rows=Math.min(8,Math.max(2,Math.ceil(input.value.length/100)));input.addEventListener('input',()=>{input.style.height='auto';input.style.height=Math.min(420,input.scrollHeight+4)+'px'})}if(k==='name')input.required=true;if(draft.id===0&&['name','version','status'].includes(k))input.readOnly=true;if(draft.id===0&&k==='status')input.disabled=true;l.append(input);$('fields').append(l)}$('custom').replaceChildren();$('secrets').replaceChildren();draft.custom.forEach(x=>pair($('custom'),x));secretsOpened=false;$('secrets').append(el('p','Confirme a senha mestra para gerenciar credenciais.','muted'));$('add-secret').hidden=true;$('note').value='';$('attach').value='';renderAttachments();$('history').replaceChildren();renderHistory($('history'),draft);$('archive').hidden=editingIndex<0||draft.id===0;show('editor');selectEditTab(tab);}
+$('add-field').onclick=()=>pair($('custom'),{});$('add-secret').onclick=()=>{if(secretsOpened)pair($('secrets'),{},true)};$('unlock-secrets').onclick=()=>run(async()=>{if(!await masterCheck('Acessar credenciais privadas'))return;secretsOpened=true;$('secrets').replaceChildren();draft.secrets.forEach(x=>pair($('secrets'),x,true));$('add-secret').hidden=false;$('unlock-secrets').hidden=true});
 function renderAttachments(){$('attachments').replaceChildren();for(const a of draft.attachments){const r=el('div',undefined,'entry');r.append(el('strong',a.name),el('p',Math.ceil(a.size/1024)+' KB','muted'));const actions=el('div',undefined,'actions');actions.append(button('Baixar',()=>download(new Blob([unb64(a.data)],{type:'application/octet-stream'}),a.name)),button('Remover',()=>{if(confirm('Remover o anexo?')){draft.attachments=draft.attachments.filter(x=>x!==a);renderAttachments()}}));r.append(actions);$('attachments').append(r)}}
 $('attach').onchange=()=>run(async()=>{const fs=[...$('attach').files];if(fs.some(f=>f.size>20*1024*1024)||draft.attachments.reduce((n,a)=>n+a.size,0)+fs.reduce((n,f)=>n+f.size,0)>40*1024*1024)throw Error('Limite de anexos excedido.');for(const f of fs)draft.attachments.push({name:f.name,size:f.size,data:b64(await f.arrayBuffer())});renderAttachments();$('attach').value=''});
-async function saveProject(archive=false){if(!$('project-form').reportValidity())return;for(const [k] of defs)draft[k]=$('f-'+k).value.trim();if(!draft.name)throw Error('Informe o nome.');draft.custom=collectPairs('custom');draft.secrets=collectPairs('secrets');if(draft.id===0){draft.name='Central de Projetos';draft.version=VERSION;draft.status='Em andamento'}if(archive)draft.status='Arquivado';draft.updated=now();draft.history.push({at:now(),note:$('note').value.trim()||(archive?'Projeto arquivado.':editingIndex<0?'Projeto cadastrado.':'Cadastro atualizado.')});const next=clone(state);if(editingIndex<0){next.projects.push(draft);next.nextId++}else next.projects[editingIndex]=draft;await mutate(next);draft=null}
+async function saveProject(archive=false){if(!$('f-name').value.trim()){selectEditTab('Visão geral');$('f-name').reportValidity();return}if(!$('project-form').reportValidity())return;for(const [k] of defs)draft[k]=$('f-'+k).value.trim();if(!draft.name)throw Error('Informe o nome.');draft.custom=collectPairs('custom');if(secretsOpened)draft.secrets=collectPairs('secrets');if(draft.id===0){draft.name='Central de Projetos';draft.version=VERSION;draft.status='Em andamento'}if(archive)draft.status='Arquivado';if(editingIndex>=0&&JSON.stringify(draft)===JSON.stringify(state.projects[editingIndex])&&!$('note').value.trim()){const id=draft.id;draft=null;secretsOpened=false;openProject(id);msg('Nenhuma alteração; backup não necessário.');return}draft.updated=now();draft.history.push({at:now(),note:$('note').value.trim()||(archive?'Projeto arquivado.':editingIndex<0?'Projeto cadastrado.':'Cadastro atualizado.')});const next=clone(state);if(editingIndex<0){next.projects.push(draft);next.nextId++}else next.projects[editingIndex]=draft;await mutate(next);draft=null}
 $('project-form').onsubmit=e=>{e.preventDefault();run(()=>saveProject())};$('archive').onclick=()=>run(async()=>{if(confirm('Arquivar este projeto? O histórico e os arquivos serão preservados.'))await saveProject(true)});
 $('settings').onclick=()=>{show('gate');$('gate-title').textContent='Backups e pasta';$('gate-info').textContent='Gerencie sua pasta e crie uma nova cópia conferida.';folderStatus();if(!dirty()){const b=button('Voltar ao painel',()=>{b.remove();render();show('dashboard')});b.id='back-clean';$('gate').querySelector('.actions').append(b)}};
-$('import').onclick=()=>{const target=$('target');target.replaceChildren();const o=el('option','Novo projeto');o.value='new';target.append(o);for(const p of state.projects){const o=el('option',projectId(p.id)+' — '+p.name);o.value=String(p.id);target.append(o)}$('import-text').value='';$('import-file').value='';show('import-panel')};$('import-cancel').onclick=()=>{show('dashboard')};$('import-file').onchange=()=>run(async()=>{const f=$('import-file').files[0];if(f){if(f.size>2*1024*1024)throw Error('Relatório limitado a 2 MB.');$('import-text').value=await f.text()}});
-$('apply').onclick=()=>run(async()=>{const text=$('import-text').value.trim();if(!text)throw Error('Insira um relatório.');if(text.length>2*1024*1024)throw Error('Relatório grande demais.');const next=clone(state), id=$('target').value, isNew=id==='new', p=isNew?newProject(next.nextId):next.projects.find(x=>x.id===Number(id));if(!p)throw Error('Projeto não encontrado.');let data;try{data=JSON.parse(text)}catch{}if(data&&typeof data==='object'&&!Array.isArray(data)){if(data.project&&typeof data.project==='object')data=data.project;for(const [k] of defs){if(typeof data[k]==='string'&&data[k].trim()&&(k!=='status'||statuses.includes(data[k])))p[k]=data[k].trim()}if(Array.isArray(data.custom))for(const item of data.custom){if(typeof item?.name==='string'&&typeof item?.value==='string'){const old=p.custom.find(x=>x.name===item.name);if(old)old.value=item.value;else p.custom.push({name:item.name,value:item.value})}}}if(p.id===0){p.name='Central de Projetos';p.version=VERSION;p.status='Em andamento'}if(isNew&&!p.name){p.name=prompt('Nome do novo projeto:')?.trim();if(!p.name)return}const changes=defs.filter(([k])=>p[k]!==state.projects.find(x=>x.id===p.id)?.[k]&&p[k]).map(([,l])=>l);if(!confirm('Aplicar a '+projectId(p.id)+' — '+p.name+'?\nCampos atualizados: '+(changes.join(', ')||'nenhum; relatório no histórico')+'\nO texto original será preservado.'))return;p.history.push({at:now(),note:'Relatório importado:\n'+text});p.updated=now();if(isNew){next.projects.push(p);next.nextId++}await mutate(next)});
-const TEMPLATE="Analise as informações disponíveis nesta conversa e nos arquivos deste projeto. Gere um relatório de continuidade deste projeto para o aplicativo Central de Projetos. A Central de Projetos é apenas o destino do relatório. O campo name deve conter o nome real do projeto analisado, sem acrescentar números de organização de pastas.\n\nConsulte, se tiver acesso autorizado, os repositórios GitHub, Render, Cloudflare e demais serviços vinculados, exclusivamente para leitura. Não altere nenhum projeto, arquivo, serviço ou configuração.\n\nEntregue um arquivo JSON para download (relatorio-projeto.json) e, opcionalmente, um TXT complementar. O JSON deve ser um objeto com os seguintes campos reconhecidos pela Central:\n- name: nome do projeto\n- type: tipo\n- status: Em andamento, Em pausa, Planejado, Finalizado ou Arquivado\n- version: versão confirmada\n- created: data inicial AAAA-MM-DD, se conhecida\n- services: serviços e plataformas utilizados\n- repo: URL ou identificação do repositório GitHub\n- site: URL publicada\n- account: identificação não confidencial da conta\n- limits: limitações e planos\n- description: objetivo\n- done: funcionalidades implementadas e verificadas\n- current: onde paramos e situação atual\n- next: pendências e próximas etapas\n- notes: decisões técnicas, histórico, estrutura de arquivos, erros conhecidos, mudanças identificadas, fontes consultadas, data de geração e informações que precisam de confirmação\n- custom: lista de objetos com name e value (ambos textos), para informações adicionais não confidenciais.\n\nTodos os campos, exceto custom, devem ser textos. Use os nomes exatos acima. Omita campos desconhecidos; não invente informações. Diferencie fatos confirmados, planos, inferências e informações não verificadas. Quando houver dados externos, registre a origem, data e identificadores de versão ou commit, se disponíveis. Informe divergências sem substituir silenciosamente o histórico.\n\nNunca inclua senhas, tokens, chaves privadas, cookies de sessão, variáveis secretas, URLs com credenciais, dados pessoais desnecessários ou conteúdo confidencial. Não copie arquivos de configuração secretos. A Central receberá credenciais separadamente.\n\nDisponibilize o JSON como arquivo baixável, não apenas texto na conversa. Se não puder criar arquivos, forneça o JSON válido em um único bloco de código, sem comentários.";
+function parseReport(raw){
+ let x;try{x=JSON.parse(raw)}catch(e){if(/^\s*[\[{]/.test(raw))throw Error('JSON inválido. Corrija o arquivo antes de importar.');return null}
+ if(x?.project&&typeof x.project==='object')x=x.project;
+ if(!x||typeof x!=='object'||Array.isArray(x))throw Error('O JSON deve conter um objeto de projeto.');
+ for(const [k] of defs)if(k in x&&typeof x[k]!=='string')throw Error('Campo '+k+' precisa ser texto.');
+ if(x.status&&!statuses.includes(x.status))throw Error('Status desconhecido.');
+ if(x.created&&!/^\d{4}-\d{2}-\d{2}$/.test(x.created))throw Error('Data de início inválida.');
+ if(x.custom!==undefined&&(!Array.isArray(x.custom)||x.custom.some(i=>typeof i?.name!=='string'||typeof i?.value!=='string')))throw Error('Campos adicionais inválidos.');
+ if(!defs.some(([k])=>typeof x[k]==='string'&&x[k].trim())&&!x.custom?.length)throw Error('Nenhum campo reconhecido.');
+ return x
+}
+function normIdentity(s){return String(s||'').trim().toLowerCase().replace(/\.git$/,'').replace(/\/$/,'')}
+function reportMatches(data){
+ if(!data)return [];
+ return state.projects.filter(p=>p.id!==0&&((data.repo&&p.repo&&normIdentity(data.repo)===normIdentity(p.repo))||(data.name&&normIdentity(data.name)===normIdentity(p.name))||(data.site&&p.site&&normIdentity(data.site)===normIdentity(p.site))))
+}
+function previewImport(){
+ const raw=$('import-text').value.trim(),out=$('import-preview');out.replaceChildren();if(!raw)return;
+ try{const x=parseReport(raw),matches=reportMatches(x);
+ if(matches.length===1){$('target').value=String(matches[0].id);out.append(el('p','Projeto identificado: '+matches[0].name,'muted'))}
+ else if(matches.length>1){$('target').value='new';out.append(el('p','Mais de um projeto corresponde ao relatório. Verifique o destino antes de aplicar.','warn'))}
+ else out.append(el('p',x?'Nenhum cadastro correspondente identificado. Confira o destino.':'TXT: somente registro no histórico.','muted'));
+ if(x){readField(out,'Nome recebido',x.name);readField(out,'Versão recebida',shortText(x.version,180));readField(out,'Status recebido',x.status)}
+ }catch(e){out.append(el('p',e.message,'warn'))}
+}
+$('import').onclick=()=>{const target=$('target');target.replaceChildren();const o=el('option','Novo projeto');o.value='new';target.append(o);for(const p of state.projects){const o=el('option',projectId(p.id)+' — '+p.name);o.value=String(p.id);target.append(o)}$('import-text').value='';$('import-file').value='';$('import-preview').replaceChildren();show('import-panel')};
+$('import-cancel').onclick=()=>{if(!$('import-text').value.trim()||confirm('Descartar relatório ainda não aplicado?'))show('dashboard')};
+$('import-text').oninput=previewImport;
+$('import-file').onchange=()=>run(async()=>{const f=$('import-file').files[0];if(f){if(f.size>2*1024*1024)throw Error('Relatório limitado a 2 MB.');$('import-text').value=await f.text();previewImport()}});
+$('apply').onclick=()=>run(async()=>{
+ const raw=$('import-text').value.trim();if(!raw)throw Error('Insira um relatório.');if(raw.length>2*1024*1024)throw Error('Relatório grande demais.');
+ const data=parseReport(raw),matches=reportMatches(data),id=$('target').value,isNew=id==='new',next=clone(state),p=isNew?newProject(next.nextId):next.projects.find(x=>x.id===Number(id));
+ if(!p)throw Error('Projeto não encontrado.');
+ if(isNew&&matches.length)throw Error('Já existe projeto correspondente. Selecione o cadastro existente.');
+ if(matches.length&&(!matches.some(x=>x.id===p.id)||matches.length>1))throw Error('Identificação conflitante entre projetos. Revise nome, repositório e site.');
+ if(p.history.some(h=>h.note?.startsWith('Relatório importado:')&&h.note.slice('Relatório importado:'.length).trim()===raw)){msg('Este relatório já foi importado. Nenhuma alteração.');return}
+ if(isNew&&!data?.name)throw Error('Um novo projeto precisa de um JSON com nome.');
+ const changes=[],same=[],missing=[];
+ if(data){
+  for(const [k,label] of defs){
+   if(p.id===0&&['name','version','status'].includes(k))continue;
+   if(typeof data[k]!=='string'||!data[k].trim()){missing.push(label);continue}
+   const value=data[k].trim();if(value===p[k]){same.push(label);continue}
+   changes.push({label,old:p[k]||'',value,apply:()=>{p[k]=value}})
+  }
+  for(const item of data.custom||[]){if(!item.name.trim()||!item.value.trim())continue;const old=p.custom.find(x=>normIdentity(x.name)===normIdentity(item.name));if(old?.value===item.value){same.push(item.name);continue}changes.push({label:item.name,old:old?.value||'',value:item.value,apply:()=>{const e=p.custom.find(x=>normIdentity(x.name)===normIdentity(item.name));if(e)e.value=item.value;else p.custom.push({name:item.name,value:item.value})}})}
+ }
+ if(!isNew&&data&&!changes.length){msg('Nenhuma informação mudou. Relatório não duplicado; nenhum novo backup necessário.');return}
+ const dialog=el('dialog',undefined,'panel import-review'),list=el('div',undefined,'review-list'),actions=el('div',undefined,'actions'),yes=el('button','Aplicar selecionados'),no=el('button','Cancelar','secondary');
+ dialog.append(el('h2',isNew?'Revisar novo projeto':'Revisar atualização'),el('p',isNew?data.name:p.name),el('p',changes.length+' campos novos/alterados · '+same.length+' iguais · '+missing.length+' omitidos e preservados.','muted'));
+ const oldDate=customValue(p,/^data do relatório$/i),newDate=customValue(data||{},/^data do relatório$/i);
+ if(oldDate&&newDate&&newDate<oldDate)dialog.append(el('p','Atenção: o relatório tem data anterior ao cadastro. Revise os conflitos.','warn'));
+ const checks=[];
+ for(const c of changes){const row=el('details',undefined,'read-field'),sum=el('summary',c.label+' — '+(c.old?'Alteração':'Novo')),label=el('label','Aplicar este campo'),ck=el('input');ck.type='checkbox';ck.checked=true;if(isNew&&c.label==='Nome do projeto')ck.disabled=true;label.prepend(ck);checks.push(ck);row.append(sum,label);if(c.old)readField(row,'Anterior',c.old);readField(row,'Recebido',c.value);list.append(row)}
+ if(!data)list.append(el('p','O texto será preservado no histórico sem alterar os campos.'));
+ actions.append(yes,no);dialog.append(list,actions);document.body.append(dialog);
+ const approved=await new Promise(resolve=>{function finish(v){dialog.close();dialog.remove();resolve(v)}yes.onclick=()=>finish(true);no.onclick=()=>finish(false);dialog.addEventListener('cancel',e=>{e.preventDefault();finish(false)});dialog.showModal()});
+ if(!approved)return;
+ const applied=[];changes.forEach((c,i)=>{if(checks[i].checked){c.apply();applied.push(c.label)}});
+ if(data&&!applied.length){msg('Nenhuma alteração selecionada.');return}
+ if(!p.name)throw Error('Nome do projeto obrigatório.');
+ p.history.push({at:now(),note:'Relatório importado:\n'+raw,changes:applied});p.updated=now();
+ if(isNew){next.projects.push(p);next.nextId++}await mutate(next)
+});
+const TEMPLATE="Analise as informações disponíveis nesta conversa e nos arquivos deste projeto. Gere um relatório de continuidade deste projeto para o aplicativo Central de Projetos. A Central de Projetos é apenas o destino do relatório. O campo name deve conter o nome real do projeto analisado, sem acrescentar números de organização de pastas.\n\nConsulte, se tiver acesso autorizado, os repositórios GitHub, Render, Cloudflare e demais serviços vinculados, exclusivamente para leitura. Não altere nenhum projeto, arquivo, serviço ou configuração.\n\nEntregue um arquivo JSON para download (relatorio-projeto.json) e, opcionalmente, um TXT complementar. O JSON deve ser um objeto com os seguintes campos reconhecidos pela Central:\n- name: nome do projeto\n- type: tipo\n- status: Em andamento, Em pausa, Planejado, Finalizado ou Arquivado\n- version: versão oficial confirmada (texto curto; coloque a versão experimental em custom com name igual a Versão experimental atual)\n- created: data inicial AAAA-MM-DD, se conhecida\n- services: serviços efetivamente utilizados, separados por ponto e vírgula; não confunda com plataformas apenas consultadas\n- repo: URL ou identificação do repositório GitHub\n- site: URL publicada\n- account: identificação não confidencial da conta\n- limits: limitações e planos\n- description: objetivo\n- done: funcionalidades implementadas e verificadas\n- current: onde paramos e situação atual\n- next: pendências e próximas etapas\n- notes: decisões técnicas, histórico, estrutura de arquivos, erros conhecidos, mudanças identificadas, fontes consultadas, data de geração e informações que precisam de confirmação\n- custom: lista de objetos com name e value (ambos textos), para informações adicionais não confidenciais.\n\nUse custom com nomes estáveis: Versão oficial, Versão experimental atual, Fase de continuidade, Data do relatório, Branch e commit oficial, Última implantação confirmada, quando conhecidos. Use textos curtos nos campos de identificação e resumos, detalhes técnicos em notes. Todos os campos, exceto custom, devem ser textos. Use os nomes exatos acima. Omita campos desconhecidos; não invente informações. Diferencie fatos confirmados, planos, inferências e informações não verificadas. Quando houver dados externos, registre a origem, data e identificadores de versão ou commit, se disponíveis. Informe divergências sem substituir silenciosamente o histórico.\n\nNunca inclua senhas, tokens, chaves privadas, cookies de sessão, variáveis secretas, URLs com credenciais, dados pessoais desnecessários ou conteúdo confidencial. Não copie arquivos de configuração secretos. A Central receberá credenciais separadamente.\n\nDisponibilize o JSON como arquivo baixável, não apenas texto na conversa. Se não puder criar arquivos, forneça o JSON válido em um único bloco de código, sem comentários.";
 $('template').onclick=()=>run(async()=>{
  const existing=$('prompt-dialog');if(existing){existing.showModal();return}
  const dialog=el('dialog');dialog.id='prompt-dialog';dialog.className='panel narrow';
@@ -218,7 +346,15 @@ $('template').onclick=()=>run(async()=>{
  const copy=el('button','Copiar comando');copy.type='button';copy.onclick=async()=>{try{await navigator.clipboard.writeText(TEMPLATE);status.textContent='Comando copiado.'}catch{area.focus();area.select();area.setSelectionRange(0,area.value.length);status.textContent='Texto selecionado. Use a opção Copiar do dispositivo.'}};
  const dl=el('button','Baixar TXT','secondary');dl.type='button';dl.onclick=()=>download(new Blob([TEMPLATE],{type:'text/plain;charset=utf-8'}),'prompt-relatorio-projeto.txt');
  const close=el('button','Fechar','secondary');close.type='button';close.onclick=()=>dialog.close();
- actions.append(copy,dl,close);dialog.append(actions,status);dialog.addEventListener('close',()=>{dialog.remove()},{once:true});document.body.append(dialog);dialog.showModal();
+ actions.append(copy,dl,close);dialog.append(actions,status);dialog.addEventListener('close',()=>{dialog.remove()},{once:true});document.body.append(dialog);dialog.showModal();area.setSelectionRange(0,0);area.scrollTop=0;close.focus();
 });
 for(const e of ['pointerdown','keydown'])document.addEventListener(e,resetLock,{passive:true});
-(async()=>{try{if(!crypto.subtle||!window.indexedDB)throw Error('Abra por HTTPS ou localhost em navegador compatível.');db=await dbOpen();record=await dbGet('record');folder=await dbGet('folder');authUI();if(navigator.storage?.persist)navigator.storage.persist().catch(()=>{});if('serviceWorker' in navigator&&location.protocol!=='file:'){const had=!!navigator.serviceWorker.controller;let reload=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!reload){reload=true;alert('Nova versão disponível. Salve alterações em edição antes de atualizar. A versão será aplicada ao reabrir.')}});navigator.serviceWorker.register('./sw.js').then(r=>r.update()).catch(()=>{})}}catch(e){msg(e.message);$('auth-submit').disabled=true}})();
+let swRegistration=null;
+$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 01. Se houver nova versão, o aplicativo avisará.')});
+(async()=>{try{
+ if(!crypto.subtle||!window.indexedDB)throw Error('Abra por HTTPS ou localhost em navegador compatível.');
+ db=await dbOpen();record=await dbGet('record');folder=await dbGet('folder');authUI();
+ if(navigator.storage?.persist)navigator.storage.persist().catch(()=>{});
+ if('serviceWorker' in navigator&&location.protocol!=='file:'){const had=!!navigator.serviceWorker.controller;let reload=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!reload){reload=true;alert('Nova versão disponível. Salve alterações em edição antes de atualizar. A versão será aplicada ao reabrir.')}});navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>{swRegistration=r;return r.update()}).catch(()=>{})}
+ await run(async()=>{if(await tryTrusted())await gateOrDash(true)})
+}catch(e){msg(e.message);$('auth-submit').disabled=true}})();
