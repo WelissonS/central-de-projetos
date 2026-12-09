@@ -1,6 +1,6 @@
 'use strict';
 const VERSION='1.4.0', SCHEMA=1, $=id=>document.getElementById(id), enc=new TextEncoder(), dec=new TextDecoder();
-const sections=['auth','gate','dashboard','project-view','editor','import-panel','storage-panel','recovery-panel','sync-panel','accounts-panel']; const statuses=['Em andamento','Em pausa','Planejado','Finalizado','Arquivado'];
+const sections=['auth','gate','dashboard','project-view','editor','import-panel','storage-panel','recovery-panel','sync-panel','accounts-panel','quota-panel']; const statuses=['Em andamento','Em pausa','Planejado','Finalizado','Arquivado'];
 const defs=[['name','Nome do projeto'],['type','Tipo (HTML, site, add-on, radar...)'],['status','Status','select'],['version','Versão atual'],['created','Data de início','date'],['services','Serviços utilizados'],['repo','Repositório GitHub'],['site','URL publicada'],['account','Conta utilizada (sem senha)'],['limits','Limitações / plano','area'],['description','Objetivo do projeto','area'],['done','O que já foi feito','area'],['current','Onde paramos','area'],['next','Próximas etapas / pendências','area'],['notes','Observações técnicas / links adicionais','area']];
 let db, record, key, state, folder, draft, pendingFileMode, busy=false, lockTimer, editingIndex=-1;
 const now=()=>new Date().toISOString(), clone=x=>JSON.parse(JSON.stringify(x)), projectId=n=>'Projeto '+String(n).padStart(2,'0');
@@ -15,6 +15,8 @@ function show(id){
  if(id!=='project-view')$('view-body').replaceChildren();
  if(id!=='sync-panel')$('sync-results').replaceChildren();
  if(id!=='accounts-panel')$('accounts-body').replaceChildren();
+ if(id!=='quota-panel')$('quota-body').replaceChildren();
+ if(id!=='accounts-panel')$('private-setup-file').value='';
  if(id!=='editor'){secretsOpened=false;$('secrets').replaceChildren();$('add-secret').hidden=true;}
  $('lock').hidden=!key;screen=id;
  if(key&&id!=='auth'&&id!=='dashboard')armBack();
@@ -45,8 +47,8 @@ function replaceRecord(expected,next){return new Promise((res,rej)=>{const t=db.
 async function derive(password,salt){const base=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt:unb64(salt),iterations:600000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
 async function seal(data,k,salt){const iv=crypto.getRandomValues(new Uint8Array(12));return {format:'central-projetos',schema:SCHEMA,kdf:'PBKDF2-SHA256-600000',cipher:'AES-256-GCM',salt,iv:b64(iv),data:b64(await crypto.subtle.encrypt({name:'AES-GCM',iv},k,enc.encode(JSON.stringify(data))))}}
 function validateEnvelope(e){if(!e||e.format!=='central-projetos'||e.schema!==1||e.kdf!=='PBKDF2-SHA256-600000'||e.cipher!=='AES-256-GCM'||typeof e.data!=='string'||typeof e.salt!=='string'||typeof e.iv!=='string'||unb64(e.salt).length!==16||unb64(e.iv).length!==12)throw Error('Backup incompatível ou inválido.');return e}
-async function unseal(e,k){validateEnvelope(e);let x;try{x=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(e.iv)},k,unb64(e.data))))}catch{throw Error('Senha incorreta ou arquivo adulterado.')}if(!x||x.schema!==1||!Array.isArray(x.projects)||!Number.isSafeInteger(x.revision)||!Number.isSafeInteger(x.nextId)||!x.projects.every(p=>Number.isSafeInteger(p.id)&&Array.isArray(p.history)&&Array.isArray(p.attachments)&&Array.isArray(p.custom)&&Array.isArray(p.secrets)))throw Error('Estrutura do arquivo inválida.');accountRegistry(x);return x}
-async function persist(next){normalizeState(next);accountRegistry(next);const envelope=await seal(next,key,record.envelope.salt);const r={envelope,confirmed:null,confirmedAt:null};await replaceRecord(record,r);record=r;state=next}
+async function unseal(e,k){validateEnvelope(e);let x;try{x=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(e.iv)},k,unb64(e.data))))}catch{throw Error('Senha incorreta ou arquivo adulterado.')}if(!x||x.schema!==1||!Array.isArray(x.projects)||!Number.isSafeInteger(x.revision)||!Number.isSafeInteger(x.nextId)||!x.projects.every(p=>Number.isSafeInteger(p.id)&&Array.isArray(p.history)&&Array.isArray(p.attachments)&&Array.isArray(p.custom)&&Array.isArray(p.secrets)))throw Error('Estrutura do arquivo inválida.');accountRegistry(x);quotaSnapshot(x.cloudflareQuota);return x}
+async function persist(next){normalizeState(next);accountRegistry(next);quotaSnapshot(next.cloudflareQuota);const envelope=await seal(next,key,record.envelope.salt);const r={envelope,confirmed:null,confirmedAt:null};await replaceRecord(record,r);record=r;state=next}
 async function mutate(next){next.revision=state.revision+1;next.updated=now();next.appVersion=VERSION;await persist(next);await gateOrDash(true)}
 function dirty(){return record?.confirmed!==state?.revision||state?.appVersion!==VERSION}
 // A confirmação de uma revisão é independente da permissão temporária da pasta.
@@ -133,8 +135,8 @@ async function lock(){
  if(busy){resetLock();return}
  clearTimeout(lockTimer);syncConfig=null;syncMessages=[];syncLastCheck=0;syncNext=0;syncPendingBackup=false;$('sync-code').textContent='';$('sync-results').replaceChildren();trusted=null;key=null;state=null;draft=null;viewedId=null;secretsOpened=false;
  $('view-title').textContent='';$('view-id').textContent='';$('view-tabs').replaceChildren();$('view-body').replaceChildren();$('edit-title').textContent='';$('edit-id').textContent='';
- for(const id of ['fields','custom','secrets','attachments','history','projects','stats','target','storage-details','recovery-details','export-project','import-preview','accounts-body'])$(id).replaceChildren();
- for(const id of ['note','import-text','search','attach','import-file'])$(id).value='';
+ for(const id of ['fields','custom','secrets','attachments','history','projects','stats','target','storage-details','recovery-details','export-project','import-preview','accounts-body','quota-body'])$(id).replaceChildren();
+ for(const id of ['note','import-text','search','attach','import-file','private-setup-file'])$(id).value='';
  msg();authUI();$('auth-submit').disabled=true;
  try{await dbPut('trusted-access',null)}catch{msg('Não foi possível revogar a chave lembrada. Revise o armazenamento do navegador antes de fechar.')}finally{$('auth-submit').disabled=false}
 }
@@ -595,9 +597,81 @@ function renderAccounts(projectIdSelected){
 $('accounts-open').onclick=()=>run(()=>openAccounts());
 $('accounts-back').onclick=()=>{render();show('dashboard')};
 
+
+// Private setup bundle: local file only, no network transmission.
+const exactFields=(x,fields)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===fields.length&&fields.every(k=>Object.prototype.hasOwnProperty.call(x,k));
+const quotaInt=x=>Number.isSafeInteger(x)&&x>=0;
+const quotaDate=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(x)&&Number.isFinite(Date.parse(x));
+const resourceName=x=>accountText(x,200)&&!!x;
+function quotaSnapshot(q){
+ if(q===undefined)return null;
+ if(!exactFields(q,['checkedAt','dayStart','workers','databases','kvCount','r2Count','analytics'])||!quotaDate(q.checkedAt)||!quotaDate(q.dayStart)||Date.parse(q.dayStart)>Date.parse(q.checkedAt)||!q.dayStart.startsWith(q.checkedAt.slice(0,10)+'T00:00:00')||!quotaInt(q.kvCount)||!quotaInt(q.r2Count))throw Error('Fotografia de cotas inválida.');
+ if(!Array.isArray(q.workers)||q.workers.length>1000||!q.workers.every(resourceName)||new Set(q.workers).size!==q.workers.length)throw Error('Inventário de Workers inválido.');
+ if(!Array.isArray(q.databases)||q.databases.length>1000||q.databases.some(x=>!exactFields(x,['name','bytes'])||!resourceName(x.name)||!quotaInt(x.bytes))||new Set(q.databases.map(x=>x.name)).size!==q.databases.length)throw Error('Inventário D1 inválido.');
+ if(!Array.isArray(q.analytics)||q.analytics.length>1000||q.analytics.some(x=>!exactFields(x,['name','requests','errors'])||!q.workers.includes(x.name)||!quotaInt(x.requests)||!quotaInt(x.errors))||new Set(q.analytics.map(x=>x.name)).size!==q.analytics.length)throw Error('Métricas de Workers inválidas.');
+ return q
+}
+function mergePrivateSetup(next,bundle,makeId=()=>crypto.randomUUID()){
+ if(!exactFields(bundle,['format','accounts','cloudflare'])||bundle.format!=='central-config-privada-v1'||!Array.isArray(bundle.accounts)||bundle.accounts.length>100)throw Error('Arquivo de configuração privada inválido.');
+ const r=clone(accountRegistry(next));let addedIdentities=0,addedPlatforms=0,addedLinks=0,defaults=0;
+ for(const x of bundle.accounts){
+  if(!exactFields(x,['label','email','service','username','isDefault','projects'])||!accountText(x.label,100)||!x.label||!accountEmailOK(x.email)||!accountServiceOK(x.service)||!accountText(x.username,100)||typeof x.isDefault!=='boolean'||!Array.isArray(x.projects)||x.projects.length>1000)throw Error('Linha de conta inválida.');
+  let identity=r.identities.find(z=>z.email.toLowerCase()===x.email.toLowerCase());
+  if(!identity){identity={id:makeId(),label:x.label,email:x.email};r.identities.push(identity);addedIdentities++}
+  let platform=r.platforms.find(z=>z.identityId===identity.id&&z.service===x.service);
+  if(!platform){platform={id:makeId(),identityId:identity.id,service:x.service,username:x.username,isDefault:false};r.platforms.push(platform);addedPlatforms++}
+  else if(x.username&&platform.username!==x.username)throw Error('Conta já cadastrada com usuário diferente. Revise antes de importar.');
+  if(x.isDefault&&!platform.isDefault){if(r.platforms.some(z=>z.service===x.service&&z.isDefault))throw Error('Já existe outra conta padrão de '+x.service+'. Nenhuma alteração aplicada.');accountSetDefault(r,platform.id,true);defaults++}
+  for(const link of x.projects){
+   if(!exactFields(link,['id','repo'])||!quotaInt(link.id)||!accountText(link.repo,2048)||!/^https:\/\/github\.com\/[^/]+\/[^/]+\/?$/i.test(link.repo))throw Error('Identificação de projeto inválida.');
+   const p=next.projects.find(z=>z.id===link.id&&normIdentity(z.repo)===normIdentity(link.repo));
+   if(!p)throw Error('Projeto '+link.id+' não corresponde ao repositório esperado. Nenhuma alteração aplicada.');
+   if(accountBind(r,p,platform.id))addedLinks++
+  }
+ }
+ accountRegistry({...next,accountRegistry:r});const q=bundle.cloudflare===null?null:quotaSnapshot(bundle.cloudflare),prior=quotaSnapshot(next.cloudflareQuota);
+ const newer=q&&(!prior||Date.parse(q.checkedAt)>Date.parse(prior.checkedAt));
+ if(q&&prior&&q.checkedAt===prior.checkedAt&&JSON.stringify(q)!==JSON.stringify(prior))throw Error('Fotografia conflitante na mesma data.');
+ next.accountRegistry=r;if(newer)next.cloudflareQuota=clone(q);
+ return {addedIdentities,addedPlatforms,addedLinks,defaults,quotaUpdated:!!newer,changed:!!(addedIdentities+addedPlatforms+addedLinks+defaults||newer)}
+}
+async function importPrivateSetup(file){
+ if(!file||file.size>256*1024)throw Error('Selecione um JSON privado de até 256 KB.');
+ let data;try{data=JSON.parse(await file.text())}catch{throw Error('JSON inválido.')}
+ if(!key||dirty())throw Error('Confirme o backup antes de importar.');
+ const next=clone(state),r=mergePrivateSetup(next,data);
+ if(!r.changed){msg('Configuração já aplicada ou fotografia antiga. Nenhuma revisão criada.');return}
+ if(!confirm('Importar configuração local privada?\n'+r.addedIdentities+' identidade(s), '+r.addedPlatforms+' conta(s) de plataforma, '+r.addedLinks+' vínculo(s), '+r.defaults+' novo(s) padrão(ões). '+(r.quotaUpdated?'Fotografia Cloudflare atualizada.':'Sem nova fotografia de cotas.')+'\nNenhuma autorização de API será concedida. Os dados serão incluídos no backup criptografado.'))return;
+ if(!await masterCheck('Autorizar importação privada'))return;
+ if(!key||dirty())throw Error('Cofre bloqueado ou backup pendente.');
+ next.projects.find(p=>p.id===0)?.history.push({at:now(),note:'Configuração privada de contas e cotas importada localmente.'});await mutate(next)
+}
+function quotaBytes(n){return n>=1e9?(n/1e9).toLocaleString('pt-BR',{maximumFractionDigits:2})+' GB':n>=1e6?(n/1e6).toLocaleString('pt-BR',{maximumFractionDigits:2})+' MB':n.toLocaleString('pt-BR')+' B'}
+function quotaMeter(out,label,n,limit,format=v=>v.toLocaleString('pt-BR')){
+ const p=el('div',undefined,'read-field'),pct=n/limit*100,m=el('progress');m.className='meter';m.max=100;m.value=Math.min(pct,100);p.append(el('h3',label),el('p',format(n)+' / '+format(limit)+' · '+pct.toLocaleString('pt-BR',{maximumFractionDigits:3})+'%'),m);
+ if(pct>=70)p.append(el('p',pct>=95?'Atenção: faixa crítica.':pct>=85?'Atenção: faixa elevada.':'Atenção: faixa preventiva.','warn'));
+ out.append(p)
+}
+function openQuotas(){
+ if(!key||dirty())return;show('quota-panel');const out=$('quota-body');out.replaceChildren();const q=quotaSnapshot(state.cloudflareQuota);
+ out.append(el('p','Fotografia importada, não leitura ao vivo nem faturamento. Limites de referência do plano Free; franquias compartilhadas pela conta. Avisos são informativos, não bloqueiam consumo.','muted'));
+ if(!q){out.append(el('p','Nenhuma fotografia registrada. Importe a configuração privada para começar.','muted'));return}
+ readField(out,'Coleta em',monitorDate(q.checkedAt));readField(out,'Período de requisições (UTC)',q.dayStart+' até '+q.checkedAt);
+ if(Date.now()-Date.parse(q.checkedAt)>86400000)out.append(el('p','Fotografia com mais de 24 horas: atualize antes de tomar decisões.','warn'));
+ quotaMeter(out,'Workers cadastrados',q.workers.length,100);quotaMeter(out,'Bancos D1',q.databases.length,10);quotaMeter(out,'Armazenamento D1',q.databases.reduce((n,x)=>n+x.bytes,0),5e9,quotaBytes);quotaMeter(out,'Requisições Workers registradas no período',q.analytics.reduce((n,x)=>n+x.requests,0),100000);
+ readField(out,'Namespaces KV',String(q.kvCount));readField(out,'Buckets R2',String(q.r2Count));
+ out.append(el('h2','Por recurso'));
+ for(const name of q.workers){const a=q.analytics.find(x=>x.name===name);readField(out,'Worker — '+name,a?a.requests.toLocaleString('pt-BR')+' requisições · '+a.errors.toLocaleString('pt-BR')+' erros':'Sem registro retornado no período; não confirmado como zero.')}
+ for(const db of q.databases)readField(out,'D1 — '+db.name,quotaBytes(db.bytes));
+ out.append(el('h2','Métricas não coletadas'),el('p','CPU, leituras e escritas D1/KV, armazenamento KV/R2, operações R2, gastos, Cron e picos históricos. Não estimados como zero.','muted'))
+}
+$('private-setup-file').onchange=()=>run(async()=>{const f=$('private-setup-file').files[0];$('private-setup-file').value='';if(f)await importPrivateSetup(f)});
+$('quota-open').onclick=()=>run(openQuotas);
+$('quota-back').onclick=()=>{render();show('dashboard')};
+
 for(const e of ['pointerdown','keydown'])document.addEventListener(e,resetLock,{passive:true});
 let swRegistration=null;
-$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 03. Se houver nova versão, o aplicativo avisará.')});
+$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 04. Se houver nova versão, o aplicativo avisará.')});
 (async()=>{try{
  if(!crypto.subtle||!window.indexedDB)throw Error('Abra por HTTPS ou localhost em navegador compatível.');
  db=await dbOpen();record=await dbGet('record');folder=await dbGet('folder');authUI();
