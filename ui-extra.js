@@ -9,7 +9,54 @@ $('restore-folder').onclick=()=>run(async()=>{const pass=$('password').value;if(
 $('recovery-open').onclick=()=>{const sel=$('export-project');sel.replaceChildren();for(const p of state.projects){const o=el('option',projectId(p.id)+' — '+p.name);o.value=p.id;sel.append(o)}show('recovery-panel')};$('recovery-back').onclick=()=>show('dashboard');$('restore-project').onclick=()=>pick('project');$('recover-files').onclick=()=>pick('files');
 async function readOtherState(f){const env=await readEnvelopeFromFile(f);let s;try{s=await unseal(env,key)}catch{const pw=prompt('Senha mestra do backup (não será salva):');if(!pw)throw Error('Restauração cancelada.');s=await unseal(env,await derive(pw,env.salt))}return s}
 async function restoreOne(f){let p;if(/\.enc$/i.test(f.name)){let raw;try{raw=await openCategory(await f.text())}catch{raw=null}if(raw?.value?.kind==='projeto')p=raw.value.project}if(!p){const s=await readOtherState(f);const n=prompt('Qual projeto deseja recuperar?\n'+s.projects.map(p=>`${idName(p.id)} — ${p.name}`).join('\n'));if(n===null)return;p=s.projects.find(p=>p.id===Number(n));}if(!p||p.id===0)throw Error('Escolha um projeto válido diferente da Central 00.');const next=clone(state),existing=next.projects.find(x=>x.id===p.id);const mode=existing?confirm(`Substituir o cadastro ${projectId(existing.id)} — ${existing.name} pelo projeto ${p.name}? Um backup anterior será preservado.\nCancelar = nenhuma alteração.`):confirm(`Restaurar ${p.name} como novo projeto?`);if(!mode)return;const restored=clone(p);if(existing){restored.folderName=existing.folderName;restored.id=existing.id;next.projects[next.projects.indexOf(existing)]=restored}else{restored.id=next.nextId++;delete restored.folderName;next.projects.push(restored)}restored.updated=now();restored.history.push({at:now(),note:'Projeto recuperado de backup por confirmação do usuário.'});await mutate(next)}
-async function recoverMissing(f){const root=await permission(true);const entries=await zipRead(f,true),env=validateEnvelope(JSON.parse(await entries.get(STATE_ENTRY).file.text()));const s=await unseal(env,key);if(s.vaultId!==state.vaultId)throw Error('O ZIP pertence a outra Central.');if(!confirm(`Recuperar somente arquivos ausentes deste ZIP (revisão ${s.revision})? Arquivos existentes não serão substituídos. A recuperação não executa código.`))return;const next=clone(state);next.revision++;next.updated=now();await persist(next);show('gate');$('gate-title').textContent='Recuperação em andamento';$('gate-info').textContent='Após a recuperação, gere um backup.';folderStatus();let recovered=0;for(const [path,{file}] of entries){if(excluded(path)||path===STATE_ENTRY)continue;const parts=path.split('/'),name=parts.pop();const d=await directory(root,parts);if(await readFile(d,name))continue;const h=await d.getFileHandle(name,{create:true}),w=await h.createWritable();try{for await(const chunk of file.stream())await w.write(chunk);await w.close()}catch(e){try{await w.abort()}catch{}throw e}if(await crc(await h.getFile())!==await crc(file))throw Error('Falha na recuperação: '+path);recovered++}await gateOrDash(true);msg(`${recovered} arquivos recuperados. ${dirty()?'Backup pendente.':'Backup conferido.'}`)}
+
+function recoveryPathAllowed(path){
+ if(typeof path!=='string'||!path||path===ROOT_MARK||path===STATE_ENTRY)return false;
+ if(path===CENTRAL+'/'+GENERAL||path.startsWith(CENTRAL+'/'+GENERAL+'/'))return false;
+ return path.split('/').every(n=>n&&n!=='.'&&n!=='..'&&!/[\\:*?"<>|\x00-\x1f]/.test(n))
+}
+async function recoveryDestination(root){
+ const marker=await identity(root);
+ if(!marker||marker.format!=='central-pasta-v1'||marker.vaultId!==state.vaultId||!Number.isSafeInteger(marker.revision)||marker.revision<1||marker.revision>state.revision)throw Error('Pasta sem identidade confirmada ou com revisão mais recente. Não será alterada.');
+ if(marker.revision===state.revision&&marker.stateDigest!==await digest(backupText()))throw Error('A pasta pertence a uma revisão conflitante. Não será alterada.');
+ return marker
+}
+async function missingRecoveryEntries(root,entries){
+ const missing=[];
+ for(const [path,{file}] of entries){
+  if(!recoveryPathAllowed(path))continue;
+  const parts=path.split('/'),name=parts.pop();let d;
+  try{d=await directory(root,parts,false)}catch(e){if(e.name!=='NotFoundError')throw e}
+  if(!d||!await readFile(d,name))missing.push({parts,name,path,file})
+ }
+ return missing
+}
+async function writeRecoveredFile(root,entry){
+ const {parts,name,path,file}=entry,d=await directory(root,parts);
+ if(await readFile(d,name))return false;
+ const h=await d.getFileHandle(name,{create:true}),w=await h.createWritable();
+ try{for await(const chunk of file.stream())await w.write(chunk);await w.close();if(await crc(await h.getFile())!==await crc(file))throw Error('Falha na recuperação: '+path)}
+ catch(e){try{await w.abort()}catch{}throw e}
+ return true
+}
+async function recoverMissing(f){
+ if(!key||dirty())throw Error('Confirme o backup local antes de recuperar arquivos.');
+ const root=await permission(true),entries=await zipRead(f,true),env=validateEnvelope(JSON.parse(await entries.get(STATE_ENTRY).file.text())),s=await unseal(env,key);
+ if(s.vaultId!==state.vaultId)throw Error('O ZIP pertence a outra Central.');
+ if(s.revision>state.revision)throw Error('O ZIP contém uma revisão mais recente. Restaure em ambiente separado.');
+ const task=async()=>{
+  const latest=await dbGet('record');if(latest?.envelope?.data!==record.envelope.data)throw Error('Outra aba alterou o cadastro. Reabra antes de recuperar.');
+  await recoveryDestination(root);const missing=await missingRecoveryEntries(root,entries);
+  if(!missing.length){msg('Nenhum arquivo ausente. Nenhuma revisão criada.');return}
+  if(!confirm('Recuperar '+missing.length+' arquivo(s) ausente(s) da revisão '+s.revision+'? Arquivos existentes não serão substituídos. A recuperação não executa código.'))return;
+  const next=clone(state);next.revision++;next.updated=now();next.projects.find(p=>p.id===0)?.history.push({at:now(),note:'Recuperação de arquivos ausentes iniciada; origem revisão '+s.revision+'.'});await persist(next);
+  show('gate');$('gate-title').textContent='Recuperação em andamento';$('gate-info').textContent='Após a recuperação, gere um backup.';folderStatus();
+  let recovered=0;for(const entry of missing)if(await writeRecoveredFile(root,entry))recovered++;
+  return recovered
+ };
+ const recovered=navigator.locks?await navigator.locks.request('central-pasta-escrita',task):await task();
+ if(recovered!==undefined){await gateOrDash(true);msg(recovered+' arquivos recuperados. '+(dirty()?'Backup pendente.':'Backup conferido.'))}
+}
 $('preserve').onclick=()=>run(async()=>{const root=await permission(true),m=await identity(root);if(!m?.current)throw Error('Não há backup atual.');const g=await directory(root,[CENTRAL,GENERAL],false),f=await readFile(g,m.current);if(!f)throw Error('ZIP ausente.');await zipRead(f,true);if(!confirm('Preservar uma cópia permanente do ZIP atual? Ela ocupará '+fmt(f.size)+'.'))return;const dir=await directory(g,['Backups preservados']),name='Preservado-'+m.current;if(await readFile(dir,name))throw Error('Esta cópia já foi preservada.');const h=await dir.getFileHandle(name,{create:true}),w=await h.createWritable();try{for await(const chunk of f.stream())await w.write(chunk);await w.close();await zipRead(await h.getFile(),true)}catch(e){try{await w.abort()}catch{}throw e}msg('Cópia permanente conferida.')});
 function exportData(){const p=state.projects.find(x=>x.id===Number($('export-project').value));if(!p)throw Error('Escolha um projeto.');const x={id:p.id};for(const k of ['name','type','status','version','created','services','repo','site','description','done','current','next'])x[k]=p[k];if(!confirm('Exportar os campos de continuidade? Revise o arquivo antes de enviar; texto livre pode conter informações privadas. Contas, credenciais, campos personalizados e anexos não serão incluídos.'))return null;return x}
 $('export-json').onclick=()=>run(async()=>{const x=exportData();if(x)download(new Blob([json(x)],{type:'application/json'}),`${idName(x.id)}-relatorio.json`)});$('export-txt').onclick=()=>run(async()=>{const x=exportData();if(x)download(new Blob([Object.entries(x).map(([k,v])=>k+': '+v).join('\n\n')],{type:'text/plain;charset=utf-8'}),`${idName(x.id)}-relatorio.txt`)});

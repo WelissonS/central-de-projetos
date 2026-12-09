@@ -773,7 +773,7 @@ async function cloudInitialEnvelope(file,password){
 async function recoverCloudFiles(file){
  if(!key||dirty()||!folder||record.mode!=='folder')throw Error('Confirme primeiro o backup na pasta vinculada.');
  if(!await masterCheck('Autorizar recuperação do pacote'))return;
- await permission(true);await checkLinkedBackup();
+ await permission(true);
  const checked=await cloudPackCheck(file,key,record.envelope.salt);
  if(checked.revision>state.revision)throw Error('Pacote mais recente que o cadastro local. Não misture revisões; utilize a recuperação inicial em ambiente separado.');
  await recoverMissing(checked.zip)
@@ -1064,7 +1064,7 @@ function renderQuotaPolicy(out,q){
 
 for(const e of ['pointerdown','keydown'])document.addEventListener(e,resetLock,{passive:true});
 let swRegistration=null;
-$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 13. Se houver nova versão, o aplicativo avisará.')});
+$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 14. Se houver nova versão, o aplicativo avisará.')});
 (async()=>{try{
  if(!crypto.subtle||!window.indexedDB)throw Error('Abra por HTTPS ou localhost em navegador compatível.');
  db=await dbOpen();record=await dbGet('record');folder=await dbGet('folder');authUI();
