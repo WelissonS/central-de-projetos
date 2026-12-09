@@ -17,6 +17,7 @@ function show(id){
  if(id!=='accounts-panel')$('accounts-body').replaceChildren();
  if(id!=='quota-panel')$('quota-body').replaceChildren();
  if(id!=='accounts-panel')$('private-setup-file').value='';
+ if(id!=='recovery-panel')$('cloud-check').value='';
  if(id!=='editor'){secretsOpened=false;$('secrets').replaceChildren();$('add-secret').hidden=true;}
  $('lock').hidden=!key;screen=id;
  if(key&&id!=='auth'&&id!=='dashboard')armBack();
@@ -436,10 +437,13 @@ async function syncPull(manual=false){
  const c=await syncRead();if(!c||(!manual&&!c.automatic))return;
  const received=await syncFetch(c);syncLastCheck=Date.now();syncNext=syncLastCheck+5*60000;syncMessages=received;syncBadge();
  // Process only the contiguous prefix of confirmed or automatically applicable messages.
- const next=clone(state),applied=[], consumed=[],checks={...(c.checks||{})};
+ const next=clone(state),applied=[], consumed=[],checks={...(c.checks||{})};let quota=latestQuota(state.cloudflareQuota,c.quota);
  for(const m of received){
   if(m.kind==='report'){if(syncHistoryHas(m.payload)){consumed.push(m.id);continue}break}
   let x;try{x=JSON.parse(m.payload)}catch{break}
+  if(x?.type==='cloudflare-quota-v1'){
+   try{const fresh=quotaMessage(x);quota=latestQuota(quota,fresh);consumed.push(m.id);continue}catch{break}
+  }
   const plan=monitorPlan(x,next.projects);if(!plan)break;
   const {p,changes,source,scope,checkedAt}=plan;
   const marker=monitorPrefix(scope)+'Observação em';
@@ -461,7 +465,7 @@ async function syncPull(manual=false){
   if(!allowed){syncPendingBackup=true;await syncWrite({...c,lastCheck:syncLastCheck});syncBadge();if(screen==='sync-panel')await renderSync();if(manual)msg('Observações novas aguardam autorização de backup. O painel continua disponível.');return}
   await mutate(next);if(dirty()){if(manual)msg('Observações registradas. Confirme o backup antes de concluir a sincronização.');return}
  }
- await syncWrite({...c,lastCheck:syncLastCheck,checks,cursor:consumed.length?consumed.at(-1):c.cursor});
+ await syncWrite({...c,lastCheck:syncLastCheck,checks,...(quota?{quota}:{}),cursor:consumed.length?consumed.at(-1):c.cursor});
  if(consumed.length)syncMessages=received.filter(m=>m.id>consumed.at(-1));
  syncBadge();if(screen==='sync-panel')await renderSync();
  if(manual)msg(applied.length?applied.length+' observações de serviços registradas.':syncMessages.length?'Mensagens aguardando revisão.':'Caixa de entrada consultada. Nenhuma pendência.');
@@ -611,6 +615,16 @@ function quotaSnapshot(q){
  if(!Array.isArray(q.analytics)||q.analytics.length>1000||q.analytics.some(x=>!exactFields(x,['name','requests','errors'])||!q.workers.includes(x.name)||!quotaInt(x.requests)||!quotaInt(x.errors))||new Set(q.analytics.map(x=>x.name)).size!==q.analytics.length)throw Error('Métricas de Workers inválidas.');
  return q
 }
+function quotaMessage(x){
+ if(!exactFields(x,['type','snapshot'])||x.type!=='cloudflare-quota-v1')throw Error('Mensagem de cotas inválida.');
+ return quotaSnapshot(x.snapshot)
+}
+function latestQuota(a,b){
+ const safe=x=>{try{return quotaSnapshot(x)}catch{return null}};
+ const p=safe(a),q=safe(b);
+ if(!p)return q;if(!q)return p;
+ return Date.parse(q.checkedAt)>Date.parse(p.checkedAt)?q:p
+}
 function mergePrivateSetup(next,bundle,makeId=()=>crypto.randomUUID()){
  if(!exactFields(bundle,['format','accounts','cloudflare'])||bundle.format!=='central-config-privada-v1'||!Array.isArray(bundle.accounts)||bundle.accounts.length>100)throw Error('Arquivo de configuração privada inválido.');
  const r=clone(accountRegistry(next));let addedIdentities=0,addedPlatforms=0,addedLinks=0,defaults=0;
@@ -652,9 +666,9 @@ function quotaMeter(out,label,n,limit,format=v=>v.toLocaleString('pt-BR')){
  if(pct>=70)p.append(el('p',pct>=95?'Atenção: faixa crítica.':pct>=85?'Atenção: faixa elevada.':'Atenção: faixa preventiva.','warn'));
  out.append(p)
 }
-function openQuotas(){
- if(!key||dirty())return;show('quota-panel');const out=$('quota-body');out.replaceChildren();const q=quotaSnapshot(state.cloudflareQuota);
- out.append(el('p','Fotografia importada, não leitura ao vivo nem faturamento. Limites de referência do plano Free; franquias compartilhadas pela conta. Avisos são informativos, não bloqueiam consumo.','muted'));
+async function openQuotas(){
+ if(!key||dirty())return;const c=await syncRead();if(!key)return;show('quota-panel');const out=$('quota-body');out.replaceChildren();const q=latestQuota(state.cloudflareQuota,c?.quota);
+ out.append(el('p','Fotografia recebida ou importada, não leitura ao vivo nem faturamento. Limites de referência do plano Free; franquias compartilhadas pela conta. Avisos são informativos, não bloqueiam consumo.','muted'));
  if(!q){out.append(el('p','Nenhuma fotografia registrada. Importe a configuração privada para começar.','muted'));return}
  readField(out,'Coleta em',monitorDate(q.checkedAt));readField(out,'Período de requisições (UTC)',q.dayStart+' até '+q.checkedAt);
  if(Date.now()-Date.parse(q.checkedAt)>86400000)out.append(el('p','Fotografia com mais de 24 horas: atualize antes de tomar decisões.','warn'));
@@ -669,9 +683,56 @@ $('private-setup-file').onchange=()=>run(async()=>{const f=$('private-setup-file
 $('quota-open').onclick=()=>run(openQuotas);
 $('quota-back').onclick=()=>{render();show('dashboard')};
 
+// Portable encrypted ZIP; this stage has no R2 upload or network credentials.
+const CLOUD_PACK_MAGIC='CPR2ZIP1',CLOUD_PACK_HEADER=36,CLOUD_PACK_MAX=32*1024*1024;
+function cloudPackHeader(salt,iv){
+ if(salt.length!==16||iv.length!==12)throw Error('Cabeçalho inválido.');
+ const header=new Uint8Array(CLOUD_PACK_HEADER);header.set(enc.encode(CLOUD_PACK_MAGIC),0);header.set(salt,8);header.set(iv,24);return header
+}
+function cloudPackParse(bytes,size){
+ if(bytes.length!==CLOUD_PACK_HEADER||dec.decode(bytes.subarray(0,8))!==CLOUD_PACK_MAGIC||!Number.isSafeInteger(size)||size<CLOUD_PACK_HEADER+16+22||size>CLOUD_PACK_MAX+CLOUD_PACK_HEADER+16)throw Error('Pacote criptografado inválido ou acima do limite.');
+ return {salt:bytes.slice(8,24),iv:bytes.slice(24,36),header:bytes}
+}
+async function cloudPack(zip,k,salt){
+ if(zip.size<22||zip.size>CLOUD_PACK_MAX)throw Error('Pacote experimental limitado a 32 MiB de ZIP.');
+ const iv=crypto.getRandomValues(new Uint8Array(12)),header=cloudPackHeader(unb64(salt),iv);
+ const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:header,tagLength:128},k,await zip.arrayBuffer());
+ return new Blob([header,cipher],{type:'application/octet-stream'})
+}
+async function cloudUnpack(file,getKey){
+ const {salt,iv,header}=cloudPackParse(new Uint8Array(await file.slice(0,CLOUD_PACK_HEADER).arrayBuffer()),file.size);
+ const k=await getKey(b64(salt));let zip;
+ try{zip=await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:header,tagLength:128},k,await file.slice(CLOUD_PACK_HEADER).arrayBuffer())}catch{throw Error('Senha incorreta ou pacote adulterado.')}
+ return new Blob([zip],{type:'application/zip'})
+}
+async function cloudPackCheck(file,k,salt){
+ const zip=await cloudUnpack(file,async s=>{if(s!==salt)throw Error('Pacote pertence a outra chave.');return k});
+ const entries=await zipRead(zip,true),envelope=validateEnvelope(JSON.parse(await entries.get(STATE_ENTRY).file.text())),s=await unseal(envelope,k);
+ if(s.vaultId!==state.vaultId)throw Error('Pacote pertence a outra Central.');
+ return {zip,revision:s.revision,envelope}
+}
+async function prepareCloudPackage(){
+ if(!key||dirty()||!folder||record.mode!=='folder')throw Error('Confirme primeiro o backup na pasta vinculada.');
+ if(!await masterCheck('Autorizar pacote criptografado'))return;
+ const root=await permission(true);await checkLinkedBackup();const marker=await identity(root),dir=await directory(root,[CENTRAL,GENERAL],false),zip=await readFile(dir,marker.current);
+ if(!zip||zip.size>CLOUD_PACK_MAX)throw Error('ZIP ausente ou acima do limite experimental de 32 MiB.');
+ const parsed=await zipRead(zip,true);if(await parsed.get(STATE_ENTRY).file.text()!==backupText())throw Error('O ZIP não corresponde à revisão confirmada.');
+ const pack=await cloudPack(zip,key,record.envelope.salt),checked=await cloudPackCheck(pack,key,record.envelope.salt);
+ if(checked.revision!==state.revision||JSON.stringify(checked.envelope)!==backupText()||checked.zip.size!==zip.size)throw Error('Verificação do pacote falhou.');
+ download(pack,'Central-Protegida-r'+String(state.revision).padStart(8,'0')+'.cpbackup');msg('Pacote completo criptografado e conferido localmente. Nada foi enviado ao R2.')
+}
+async function inspectCloudPackage(file){
+ if(!key||dirty())throw Error('Confirme o backup local.');
+ if(!await masterCheck('Conferir pacote criptografado'))return;
+ const checked=await cloudPackCheck(file,key,record.envelope.salt);msg('Pacote íntegro · revisão '+checked.revision+' · nenhum dado foi restaurado.');
+}
+$('cloud-prepare').onclick=()=>run(prepareCloudPackage);
+$('cloud-check').onchange=()=>run(async()=>{const f=$('cloud-check').files[0];$('cloud-check').value='';if(f)await inspectCloudPackage(f)});
+
+
 for(const e of ['pointerdown','keydown'])document.addEventListener(e,resetLock,{passive:true});
 let swRegistration=null;
-$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 04. Se houver nova versão, o aplicativo avisará.')});
+$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 05. Se houver nova versão, o aplicativo avisará.')});
 (async()=>{try{
  if(!crypto.subtle||!window.indexedDB)throw Error('Abra por HTTPS ou localhost em navegador compatível.');
  db=await dbOpen();record=await dbGet('record');folder=await dbGet('folder');authUI();
