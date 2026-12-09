@@ -705,11 +705,31 @@ async function cloudUnpack(file,getKey){
  try{zip=await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:header,tagLength:128},k,await file.slice(CLOUD_PACK_HEADER).arrayBuffer())}catch{throw Error('Senha incorreta ou pacote adulterado.')}
  return new Blob([zip],{type:'application/zip'})
 }
+async function cloudReadVerified(file,getKey){
+ let packSalt,k;
+ const zip=await cloudUnpack(file,async salt=>{packSalt=salt;k=await getKey(salt);return k});
+ const entries=await zipRead(zip,true),envelope=validateEnvelope(JSON.parse(await entries.get(STATE_ENTRY).file.text()));
+ if(envelope.salt!==packSalt)throw Error('Chaves interna e externa do pacote não correspondem.');
+ const s=await unseal(envelope,k);
+ if(!s.vaultId||!s.projects.some(p=>p.id===0))throw Error('Estado da Central inválido.');
+ for(const p of s.projects){if(!entries.has(fName(p)+'/'+(p.id===0?centralPaths:catPaths).individual+'/CP-Projeto.enc'))throw Error('Projeto ausente no pacote.')}
+ return {zip,revision:s.revision,envelope,vaultId:s.vaultId}
+}
 async function cloudPackCheck(file,k,salt){
- const zip=await cloudUnpack(file,async s=>{if(s!==salt)throw Error('Pacote pertence a outra chave.');return k});
- const entries=await zipRead(zip,true),envelope=validateEnvelope(JSON.parse(await entries.get(STATE_ENTRY).file.text())),s=await unseal(envelope,k);
- if(s.vaultId!==state.vaultId)throw Error('Pacote pertence a outra Central.');
- return {zip,revision:s.revision,envelope}
+ const checked=await cloudReadVerified(file,async s=>{if(s!==salt)throw Error('Pacote pertence a outra chave.');return k});
+ if(checked.vaultId!==state.vaultId)throw Error('Pacote pertence a outra Central.');
+ return checked
+}
+async function cloudInitialEnvelope(file,password){
+ const checked=await cloudReadVerified(file,salt=>derive(password,salt));
+ return checked.envelope
+}
+async function recoverCloudFiles(file){
+ if(!key||dirty()||!folder||record.mode!=='folder')throw Error('Confirme primeiro o backup na pasta vinculada.');
+ if(!await masterCheck('Autorizar recuperação do pacote'))return;
+ const checked=await cloudPackCheck(file,key,record.envelope.salt);
+ if(checked.revision>state.revision)throw Error('Pacote mais recente que o cadastro local. Não misture revisões; utilize a recuperação inicial em ambiente separado.');
+ await recoverMissing(checked.zip)
 }
 async function prepareCloudPackage(){
  if(!key||dirty()||!folder||record.mode!=='folder')throw Error('Confirme primeiro o backup na pasta vinculada.');
@@ -726,13 +746,14 @@ async function inspectCloudPackage(file){
  if(!await masterCheck('Conferir pacote criptografado'))return;
  const checked=await cloudPackCheck(file,key,record.envelope.salt);msg('Pacote íntegro · revisão '+checked.revision+' · nenhum dado foi restaurado.');
 }
+$('cloud-recover-files').onclick=()=>run(()=>{if(!folder||dirty())throw Error('Confirme primeiro o backup na pasta vinculada.');pick('cloud-files')});
 $('cloud-prepare').onclick=()=>run(prepareCloudPackage);
 $('cloud-check').onchange=()=>run(async()=>{const f=$('cloud-check').files[0];$('cloud-check').value='';if(f)await inspectCloudPackage(f)});
 
 
 for(const e of ['pointerdown','keydown'])document.addEventListener(e,resetLock,{passive:true});
 let swRegistration=null;
-$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 05. Se houver nova versão, o aplicativo avisará.')});
+$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 06. Se houver nova versão, o aplicativo avisará.')});
 (async()=>{try{
  if(!crypto.subtle||!window.indexedDB)throw Error('Abra por HTTPS ou localhost em navegador compatível.');
  db=await dbOpen();record=await dbGet('record');folder=await dbGet('folder');authUI();
