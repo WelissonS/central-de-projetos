@@ -49,8 +49,8 @@ function replaceRecord(expected,next){return new Promise((res,rej)=>{const t=db.
 async function derive(password,salt){const base=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt:unb64(salt),iterations:600000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
 async function seal(data,k,salt){const iv=crypto.getRandomValues(new Uint8Array(12));return {format:'central-projetos',schema:SCHEMA,kdf:'PBKDF2-SHA256-600000',cipher:'AES-256-GCM',salt,iv:b64(iv),data:b64(await crypto.subtle.encrypt({name:'AES-GCM',iv},k,enc.encode(JSON.stringify(data))))}}
 function validateEnvelope(e){if(!e||e.format!=='central-projetos'||e.schema!==1||e.kdf!=='PBKDF2-SHA256-600000'||e.cipher!=='AES-256-GCM'||typeof e.data!=='string'||typeof e.salt!=='string'||typeof e.iv!=='string'||unb64(e.salt).length!==16||unb64(e.iv).length!==12)throw Error('Backup incompatível ou inválido.');return e}
-async function unseal(e,k){validateEnvelope(e);let x;try{x=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(e.iv)},k,unb64(e.data))))}catch{throw Error('Senha incorreta ou arquivo adulterado.')}if(!x||x.schema!==1||!Array.isArray(x.projects)||!Number.isSafeInteger(x.revision)||!Number.isSafeInteger(x.nextId)||!x.projects.every(p=>Number.isSafeInteger(p.id)&&Array.isArray(p.history)&&Array.isArray(p.attachments)&&Array.isArray(p.custom)&&Array.isArray(p.secrets)))throw Error('Estrutura do arquivo inválida.');accountRegistry(x);quotaSnapshot(x.cloudflareQuota);resourceRegistry(x);githubDiscovery(x.githubDiscovery);return x}
-async function persist(next){normalizeState(next);accountRegistry(next);quotaSnapshot(next.cloudflareQuota);resourceRegistry(next);githubDiscovery(next.githubDiscovery);const envelope=await seal(next,key,record.envelope.salt);const r={envelope,confirmed:null,confirmedAt:null};await replaceRecord(record,r);record=r;state=next}
+async function unseal(e,k){validateEnvelope(e);let x;try{x=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(e.iv)},k,unb64(e.data))))}catch{throw Error('Senha incorreta ou arquivo adulterado.')}if(!x||x.schema!==1||!Array.isArray(x.projects)||!Number.isSafeInteger(x.revision)||!Number.isSafeInteger(x.nextId)||!x.projects.every(p=>Number.isSafeInteger(p.id)&&Array.isArray(p.history)&&Array.isArray(p.attachments)&&Array.isArray(p.custom)&&Array.isArray(p.secrets)))throw Error('Estrutura do arquivo inválida.');accountRegistry(x);quotaSnapshot(x.cloudflareQuota);resourceRegistry(x);githubDiscovery(x.githubDiscovery);quotaPolicy(x);return x}
+async function persist(next){normalizeState(next);accountRegistry(next);quotaSnapshot(next.cloudflareQuota);resourceRegistry(next);githubDiscovery(next.githubDiscovery);quotaPolicy(next);const envelope=await seal(next,key,record.envelope.salt);const r={envelope,confirmed:null,confirmedAt:null};await replaceRecord(record,r);record=r;state=next}
 async function mutate(next){next.revision=state.revision+1;next.updated=now();next.appVersion=VERSION;await persist(next);await gateOrDash(true)}
 function dirty(){return record?.confirmed!==state?.revision||state?.appVersion!==VERSION}
 // A confirmação de uma revisão é independente da permissão temporária da pasta.
@@ -672,6 +672,7 @@ function quotaMeter(out,label,n,limit,format=v=>v.toLocaleString('pt-BR')){
 async function openQuotas(){
  if(!key||dirty())return;const c=await syncRead();if(!key)return;show('quota-panel');const out=$('quota-body');out.replaceChildren();const q=latestQuota(state.cloudflareQuota,c?.quota);
  out.append(el('p','Fotografia recebida ou importada, não leitura ao vivo nem faturamento. Limites de referência do plano Free; franquias compartilhadas pela conta. Avisos são informativos, não bloqueiam consumo.','muted'));
+ renderQuotaPolicy(out,q);
  if(!q){out.append(el('p','Nenhuma fotografia registrada. Importe a configuração privada para começar.','muted'));return}
  readField(out,'Coleta em',monitorDate(q.checkedAt));readField(out,'Período de requisições (UTC)',q.dayStart+' até '+q.checkedAt);
  if(Date.now()-Date.parse(q.checkedAt)>86400000)out.append(el('p','Fotografia com mais de 24 horas: atualize antes de tomar decisões.','warn'));
@@ -963,9 +964,66 @@ $('discovery-open').onclick=()=>run(openDiscovery);
 $('discovery-back').onclick=()=>{render();show('dashboard')};
 $('discovery-file').onchange=()=>run(async()=>{const f=$('discovery-file').files[0];$('discovery-file').value='';if(f)await importDiscovery(f)});
 
+
+// Administrative ceilings are deliberately below provider free allowances.
+// They do not limit external applications or constitute a billing guarantee.
+const ADMIN_CEILINGS=Object.freeze({r2Bytes:5000000000,r2ClassA:100000,r2ClassB:1000000,d1Bytes:100000000});
+const FREE_REFERENCE=Object.freeze({workerRequests:100000,r2ByteMonths:10000000000,r2ClassA:1000000,r2ClassB:10000000});
+function quotaPolicy(s){
+ const p=s.quotaPolicy===undefined?{...ADMIN_CEILINGS}:s.quotaPolicy;
+ if(!exactFields(p,Object.keys(ADMIN_CEILINGS))||Object.keys(ADMIN_CEILINGS).some(k=>!Number.isSafeInteger(p[k])||p[k]<1||p[k]>ADMIN_CEILINGS[k]))throw Error('Limites administrativos inválidos.');
+ return p
+}
+function estimateWorkerDay(q,at=Date.now()){
+ if(!q)return {status:'missing'};
+ const elapsed=Date.parse(q.checkedAt)-Date.parse(q.dayStart),age=at-Date.parse(q.checkedAt);
+ if(!Number.isFinite(age)||age< -300000||age>6*3600000||new Date(at).toISOString().slice(0,10)!==q.dayStart.slice(0,10))return {status:'stale'};
+ if(elapsed<3600000||elapsed>86400000||!q.analytics.length)return {status:'insufficient'};
+ const observed=q.analytics.reduce((n,x)=>n+x.requests,0);
+ if(observed===0)return {status:'insufficient'};
+ const projected=Math.ceil(observed*86400000/elapsed);
+ if(!Number.isSafeInteger(projected))return {status:'insufficient'};
+ return {status:'estimate',observed,projected,coverage:q.analytics.length,inventory:q.workers.length,partial:q.analytics.length!==q.workers.length}
+}
+// Pure preflight for a future server-side R2 integration. It does not perform an upload.
+// Fresh, complete account metrics and atomic reservation are required at the server.
+function assessR2Write(p,m,plan,at=Date.now()){
+ const deny=reason=>({allowed:false,reason});
+ if(!Number.isFinite(at)||!exactFields(plan,['bytes','classA','classB'])||!Number.isSafeInteger(plan.bytes)||plan.bytes<=0||plan.bytes>CLOUD_PACK_MAX+CLOUD_PACK_HEADER+16||!quotaInt(plan.classA)||plan.classA<1||!quotaInt(plan.classB))return deny('invalid-plan');
+ if(!exactFields(m,['checkedAt','periodStart','periodEnd','complete','standardOnly','accountBytes','accountByteMonths','accountClassA','accountClassB','centralBytes','centralClassA','centralClassB'])||m.complete!==true||m.standardOnly!==true||!quotaDate(m.checkedAt)||!quotaDate(m.periodStart)||!quotaDate(m.periodEnd))return deny('missing-metrics');
+ const measured=Date.parse(m.checkedAt),start=Date.parse(m.periodStart),end=Date.parse(m.periodEnd);
+ if(measured>at||at-measured>15*60000||measured<start||at>=end||end<=start||end-start>32*86400000||end-start<27*86400000)return deny('stale-metrics');
+ if(['accountBytes','accountByteMonths','accountClassA','accountClassB','centralBytes','centralClassA','centralClassB'].some(k=>!quotaInt(m[k]))||m.centralBytes>m.accountBytes||m.centralClassA>m.accountClassA||m.centralClassB>m.accountClassB)return deny('invalid-metrics');
+ const policy=quotaPolicy({quotaPolicy:p});
+ if(m.centralBytes+plan.bytes>policy.r2Bytes||m.centralClassA+plan.classA>policy.r2ClassA||m.centralClassB+plan.classB>policy.r2ClassB)return deny('central-ceiling');
+ // Conservative constant-storage projection: assume all currently stored bytes remain through period end.
+ const remaining=(end-measured)/(end-start);
+ const projected=Math.ceil(m.accountByteMonths+(m.accountBytes+plan.bytes)*remaining);
+ if(projected>=FREE_REFERENCE.r2ByteMonths*.85||m.accountBytes+plan.bytes>=FREE_REFERENCE.r2ByteMonths*.85||m.accountClassA+plan.classA>=FREE_REFERENCE.r2ClassA*.85||m.accountClassB+plan.classB>=FREE_REFERENCE.r2ClassB*.85)return deny('account-reserve');
+ return {allowed:true,projectedByteMonths:projected}
+}
+function renderQuotaPolicy(out,q){
+ const policy=quotaPolicy(state),section=el('section',undefined,'read-field');section.append(el('h2','Limites administrativos da Central'),el('p','Limites planejados para operações da própria Central, não bloqueios do Cloudflare. O envio online está desativado. Valores somente podem ser reduzidos nesta fase.','muted'));
+ const controls=[],spec=[['r2Bytes','R2 — espaço máximo (GB decimais)',1e9],['r2ClassA','R2 — operações classe A / mês',1],['r2ClassB','R2 — operações classe B / mês',1],['d1Bytes','D1 — espaço máximo da Central (MB decimais)',1e6]];
+ for(const [k,label,unit] of spec){const field=el('label',label),input=el('input');input.type='number';input.min=String(unit===1?1:0.001);input.step=String(unit===1?1:0.001);input.max=String(ADMIN_CEILINGS[k]/unit);input.value=String(policy[k]/unit);field.append(input);section.append(field);controls.push({k,input,unit})}
+ section.append(button('Salvar limites',async()=>{
+  if(!key||dirty())throw Error('Confirme primeiro o backup.');
+  const p={};for(const {k,input,unit} of controls){if(!input.value||!input.checkValidity())throw Error('Informe limites válidos.');p[k]=Math.round(Number(input.value)*unit)}
+  quotaPolicy({quotaPolicy:p});if(Object.keys(p).every(k=>p[k]===policy[k])){msg('Nenhum limite alterado.');return}
+  if(!confirm('Salvar limites administrativos? Nenhuma configuração externa será alterada.'))return;
+  const next=clone(state);next.quotaPolicy=p;next.projects.find(x=>x.id===0)?.history.push({at:now(),note:'Limites administrativos de consumo ajustados.'});await mutate(next)
+ }));
+ section.append(el('p','Reserva planejada de 15% na franquia da conta: futuras gravações R2 serão recusadas na avaliação preventiva se os dados estiverem incompletos, desatualizados ou se a projeção atingir 85%. A regra ainda precisa ser integrada e aplicada no servidor.','muted'));
+ out.append(section);
+ if(q){const f=estimateWorkerDay(q);const d=el('section',undefined,'read-field');d.append(el('h2','Projeção de requisições Workers'));
+ if(f.status==='estimate'){d.append(el('p','Ritmo linear observado: '+f.projected.toLocaleString('pt-BR')+' requisições até 00:00 UTC. '+(f.partial?'Amostra parcial: '+f.coverage+' de '+f.inventory+' Workers retornaram métricas. ':'')+'Não prevê picos nem substitui o faturamento.','muted'));quotaMeter(d,'Estimativa sobre dados retornados',f.projected,FREE_REFERENCE.workerRequests)}
+ else d.append(el('p',f.status==='stale'?'Fotografia antiga ou de outro ciclo UTC. Não há projeção atual.':'Amostra insuficiente para projetar o dia.','muted'));
+ out.append(d)}
+}
+
 for(const e of ['pointerdown','keydown'])document.addEventListener(e,resetLock,{passive:true});
 let swRegistration=null;
-$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 10. Se houver nova versão, o aplicativo avisará.')});
+$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 11. Se houver nova versão, o aplicativo avisará.')});
 (async()=>{try{
  if(!crypto.subtle||!window.indexedDB)throw Error('Abra por HTTPS ou localhost em navegador compatível.');
  db=await dbOpen();record=await dbGet('record');folder=await dbGet('folder');authUI();

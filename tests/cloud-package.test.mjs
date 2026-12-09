@@ -13,6 +13,7 @@ const source=[
  part(app,'function normIdentity(','function reportMatches('),
  part(app,'function resourceRegistry(','async function resourceChange('),
  part(app,'function githubDiscovery(','async function importDiscovery('),
+ part(app,'const ADMIN_CEILINGS=','function renderQuotaPolicy('),
  part(storage,"const ROOT_MARK=","const asBytes="),
  part(storage,'const catPaths=','function categoryData('),
  part(storage,'const crcTable=','async function saveFolderCore('),
