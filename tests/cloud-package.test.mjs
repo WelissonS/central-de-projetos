@@ -11,6 +11,8 @@ const source=[
  part(app,'const ACCOUNT_SERVICES=','function accountSave('),
  part(app,'const exactFields=','function mergePrivateSetup('),
  part(app,'function normIdentity(','function reportMatches('),
+ part(app,'function resourceRegistry(','async function resourceChange('),
+ part(app,'function githubDiscovery(','async function importDiscovery('),
  part(storage,"const ROOT_MARK=","const asBytes="),
  part(storage,'const catPaths=','function categoryData('),
  part(storage,'const crcTable=','async function saveFolderCore('),

@@ -901,6 +901,39 @@ function discoveryResourceSuggestions(s,q){
  }
  return results
 }
+
+function batchResourceBindings(next,q,selected){
+ if(!Array.isArray(selected)||selected.length>1000)throw Error('Seleção de vínculos inválida.');
+ const proposals=discoveryResourceSuggestions(next,q),r=clone(resourceRegistry(next));let added=0;
+ for(const x of selected){
+  if(!exactFields(x,['kind','name','projectId','projectKey']))throw Error('Vínculo inválido.');
+  const proposal=proposals.find(y=>y.kind===x.kind&&y.name===x.name);
+  if(!proposal||!proposal.projects.some(p=>p.id===x.projectId&&accountProjectKey(p)===x.projectKey))throw Error('Uma sugestão não corresponde mais ao cadastro. Reabra a revisão.');
+  if(!r.some(z=>z.kind===x.kind&&z.name===x.name&&z.projectId===x.projectId&&z.projectKey===x.projectKey)){r.push({...x});added++}
+ }
+ resourceRegistry({...next,resourceBindings:r});if(added)next.resourceBindings=r;return added
+}
+async function confirmResourceBatch(selected){
+ if(!key||dirty())throw Error('Confirme o backup antes de editar vínculos.');
+ if(!selected.length){msg('Selecione os vínculos que deseja confirmar.');return}
+ if(!confirm('Confirmar '+selected.length+' vínculo(s) localmente, em uma única revisão? Nenhum serviço externo será alterado.'))return;
+ const c=await syncRead(),q=latestQuota(state.cloudflareQuota,c?.quota),next=clone(state);
+ const n=batchResourceBindings(next,q,selected);if(!n){msg('Nenhuma alteração.');return}
+ next.projects.find(p=>p.id===0)?.history.push({at:now(),note:n+' vínculo(s) de infraestrutura confirmados em lote.'});await mutate(next)
+}
+async function attachDiscoveryRepo(r,p){
+ if(!key||dirty())throw Error('Confirme o backup antes de vincular o repositório.');
+ if(discoveryMatches(state,r).length)throw Error('Repositório já referenciado.');
+ const c=await syncRead(),inventory=latestDiscovery(state.githubDiscovery,c?.discovery);
+ if(!inventory?.repositories.some(x=>x.fullName.toLowerCase()===r.fullName.toLowerCase()))throw Error('Repositório não está no inventário disponível.');
+ const next=clone(state),target=next.projects.find(x=>x.id===p.id&&accountProjectKey(x)===accountProjectKey(p));
+ if(!target)throw Error('Projeto alterado. Reabra a revisão.');
+ const name='Link — Repositório adicional: '+r.fullName;
+ if(target.custom.some(x=>normIdentity(x.name)===normIdentity(name)))throw Error('Campo já existente. Revise as referências.');
+ if(!confirm('Vincular '+r.fullName+' ao '+target.name+' sem criar outro projeto?'))return;
+ target.custom.push({name,value:discoveryURL(r)});target.history.push({at:now(),note:'Repositório adicional vinculado a partir do inventário revisado.'});target.updated=now();await mutate(next)
+}
+
 async function openDiscovery(){
  if(!key||dirty())return;const c=await syncRead();if(!key)return;show('discovery-panel');const out=$('discovery-body');out.replaceChildren();
  const q=latestDiscovery(state.githubDiscovery,c?.discovery),quota=latestQuota(state.cloudflareQuota,c?.quota);
@@ -912,14 +945,19 @@ async function openDiscovery(){
   for(const {r,matches} of candidates){
    const d=el('div',undefined,'read-field');d.append(el('h3',r.fullName),el('p',r.visibility+' · branch '+r.branch+(r.archived?' · arquivado no GitHub':''),'muted'));
    if(matches.length){d.append(el('p','Referenciado por: '+matches.map(p=>projectId(p.id)+' — '+p.name).join('; ')));if(matches.length>1)d.append(el('p','Mais de um cadastro corresponde. Revise a relação.','warn'))}
-   else d.append(button('Revisar como possível projeto',()=>reviewDiscoveryCandidate(r)));
+   else{
+    d.append(button('Revisar como possível projeto',()=>reviewDiscoveryCandidate(r)));
+    if(state.projects.length){const choose=accountSelect('Ou associar a projeto existente',state.projects.map(p=>[String(p.id),projectId(p.id)+' — '+p.name]));d.append(choose.wrap,button('Vincular como repositório adicional',async()=>{const p=state.projects.find(x=>x.id===Number(choose.input.value));if(p)await attachDiscoveryRepo(r,p)}))}
+   }
    out.append(d)
   }
  }else out.append(el('p','Nenhum inventário GitHub recebido.','muted'));
  out.append(el('h2','Sugestões de vínculos Cloudflare'));
  const suggestions=discoveryResourceSuggestions(state,quota);
  if(!suggestions.length)out.append(el('p','Nenhuma correspondência exata pendente. Consulte Consumo e cotas para revisar outros recursos.','muted'));
- for(const r of suggestions){const d=el('div',undefined,'read-field');d.append(el('h3',(r.kind==='worker'?'Worker':'D1')+' — '+r.name),el('p','Correspondência exata em campo do cadastro; requer confirmação.','muted'));for(const p of r.projects)d.append(button('Vincular '+projectId(p.id)+' — '+p.name,async()=>{if(confirm('Confirmar vínculo local deste recurso?'))await resourceChange(r.kind,r.name,p)}));out.append(d)}
+ const choices=[];
+ for(const r of suggestions){const d=el('div',undefined,'read-field');d.append(el('h3',(r.kind==='worker'?'Worker':'D1')+' — '+r.name),el('p',r.projects.length>1?'Mais de um projeto corresponde. Revise se é compartilhado.':'Correspondência exata; requer confirmação.','muted'));for(const p of r.projects){const ck=el('input');ck.type='checkbox';ck.checked=r.projects.length===1;const label=el('label',projectId(p.id)+' — '+p.name,'sync-check');label.prepend(ck);choices.push({ck,link:{kind:r.kind,name:r.name,projectId:p.id,projectKey:accountProjectKey(p)}});d.append(label)}out.append(d)}
+ if(choices.length)out.append(button('Confirmar vínculos selecionados',()=>confirmResourceBatch(choices.filter(x=>x.ck.checked).map(x=>x.link))))
 }
 $('discovery-open').onclick=()=>run(openDiscovery);
 $('discovery-back').onclick=()=>{render();show('dashboard')};
@@ -927,7 +965,7 @@ $('discovery-file').onchange=()=>run(async()=>{const f=$('discovery-file').files
 
 for(const e of ['pointerdown','keydown'])document.addEventListener(e,resetLock,{passive:true});
 let swRegistration=null;
-$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 09. Se houver nova versão, o aplicativo avisará.')});
+$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 10. Se houver nova versão, o aplicativo avisará.')});
 (async()=>{try{
  if(!crypto.subtle||!window.indexedDB)throw Error('Abra por HTTPS ou localhost em navegador compatível.');
  db=await dbOpen();record=await dbGet('record');folder=await dbGet('folder');authUI();
