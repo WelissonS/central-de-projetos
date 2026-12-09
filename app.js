@@ -1,6 +1,6 @@
 'use strict';
 const VERSION='1.4.0', SCHEMA=1, $=id=>document.getElementById(id), enc=new TextEncoder(), dec=new TextDecoder();
-const sections=['auth','gate','dashboard','project-view','editor','import-panel','storage-panel','recovery-panel','sync-panel']; const statuses=['Em andamento','Em pausa','Planejado','Finalizado','Arquivado'];
+const sections=['auth','gate','dashboard','project-view','editor','import-panel','storage-panel','recovery-panel','sync-panel','accounts-panel']; const statuses=['Em andamento','Em pausa','Planejado','Finalizado','Arquivado'];
 const defs=[['name','Nome do projeto'],['type','Tipo (HTML, site, add-on, radar...)'],['status','Status','select'],['version','Versão atual'],['created','Data de início','date'],['services','Serviços utilizados'],['repo','Repositório GitHub'],['site','URL publicada'],['account','Conta utilizada (sem senha)'],['limits','Limitações / plano','area'],['description','Objetivo do projeto','area'],['done','O que já foi feito','area'],['current','Onde paramos','area'],['next','Próximas etapas / pendências','area'],['notes','Observações técnicas / links adicionais','area']];
 let db, record, key, state, folder, draft, pendingFileMode, busy=false, lockTimer, editingIndex=-1;
 const now=()=>new Date().toISOString(), clone=x=>JSON.parse(JSON.stringify(x)), projectId=n=>'Projeto '+String(n).padStart(2,'0');
@@ -14,6 +14,7 @@ function show(id){
  for(const s of sections)$(s).hidden=s!==id;
  if(id!=='project-view')$('view-body').replaceChildren();
  if(id!=='sync-panel')$('sync-results').replaceChildren();
+ if(id!=='accounts-panel')$('accounts-body').replaceChildren();
  if(id!=='editor'){secretsOpened=false;$('secrets').replaceChildren();$('add-secret').hidden=true;}
  $('lock').hidden=!key;screen=id;
  if(key&&id!=='auth'&&id!=='dashboard')armBack();
@@ -44,8 +45,8 @@ function replaceRecord(expected,next){return new Promise((res,rej)=>{const t=db.
 async function derive(password,salt){const base=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt:unb64(salt),iterations:600000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
 async function seal(data,k,salt){const iv=crypto.getRandomValues(new Uint8Array(12));return {format:'central-projetos',schema:SCHEMA,kdf:'PBKDF2-SHA256-600000',cipher:'AES-256-GCM',salt,iv:b64(iv),data:b64(await crypto.subtle.encrypt({name:'AES-GCM',iv},k,enc.encode(JSON.stringify(data))))}}
 function validateEnvelope(e){if(!e||e.format!=='central-projetos'||e.schema!==1||e.kdf!=='PBKDF2-SHA256-600000'||e.cipher!=='AES-256-GCM'||typeof e.data!=='string'||typeof e.salt!=='string'||typeof e.iv!=='string'||unb64(e.salt).length!==16||unb64(e.iv).length!==12)throw Error('Backup incompatível ou inválido.');return e}
-async function unseal(e,k){validateEnvelope(e);let x;try{x=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(e.iv)},k,unb64(e.data))))}catch{throw Error('Senha incorreta ou arquivo adulterado.')}if(!x||x.schema!==1||!Array.isArray(x.projects)||!Number.isSafeInteger(x.revision)||!Number.isSafeInteger(x.nextId)||!x.projects.every(p=>Number.isSafeInteger(p.id)&&Array.isArray(p.history)&&Array.isArray(p.attachments)&&Array.isArray(p.custom)&&Array.isArray(p.secrets)))throw Error('Estrutura do arquivo inválida.');return x}
-async function persist(next){normalizeState(next);const envelope=await seal(next,key,record.envelope.salt);const r={envelope,confirmed:null,confirmedAt:null};await replaceRecord(record,r);record=r;state=next}
+async function unseal(e,k){validateEnvelope(e);let x;try{x=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(e.iv)},k,unb64(e.data))))}catch{throw Error('Senha incorreta ou arquivo adulterado.')}if(!x||x.schema!==1||!Array.isArray(x.projects)||!Number.isSafeInteger(x.revision)||!Number.isSafeInteger(x.nextId)||!x.projects.every(p=>Number.isSafeInteger(p.id)&&Array.isArray(p.history)&&Array.isArray(p.attachments)&&Array.isArray(p.custom)&&Array.isArray(p.secrets)))throw Error('Estrutura do arquivo inválida.');accountRegistry(x);return x}
+async function persist(next){normalizeState(next);accountRegistry(next);const envelope=await seal(next,key,record.envelope.salt);const r={envelope,confirmed:null,confirmedAt:null};await replaceRecord(record,r);record=r;state=next}
 async function mutate(next){next.revision=state.revision+1;next.updated=now();next.appVersion=VERSION;await persist(next);await gateOrDash(true)}
 function dirty(){return record?.confirmed!==state?.revision||state?.appVersion!==VERSION}
 // A confirmação de uma revisão é independente da permissão temporária da pasta.
@@ -61,7 +62,7 @@ async function revalidateOrSave(ask=false){
 async function gateOrDash(auto=false){
  if(!key)return;
  if(state.appVersion!==VERSION||!state.vaultId){const next=clone(state);normalizeState(next);const central=next.projects.find(p=>p.id===0);if(central){central.version=VERSION;
- if(/^Versão 1\.3\.[01]:/.test(central.current))central.current='Versão 1.4.0: observações separadas por recurso, com preservação do histórico existente. Motor independente em preparação.';
+ if(/^Versão 1\.3\.[01]:/.test(central.current))central.current='Versão 1.4.0: observações separadas por recurso e cadastro privado de contas. Motor independente em preparação.';
  if(central.current==='Versão 1.2.1: acesso confiável opcional, revisão de importações, segurança de credenciais e melhorias de interface.')central.current='Versão 1.3.0: caixa de entrada privada, sincronização de relatórios e observações de monitoramento. Ativação local necessária.';
  if(central.current==='Versão 1.2.0: cartões compactos, ficha de leitura em abas, histórico recolhido e navegação interna.')central.current='Versão 1.2.1: acesso confiável opcional, revisão de importações, segurança de credenciais e melhorias de interface.';
  if(central.current==='Versão 1.1.0: estrutura local de pastas, histórico, backups e orçamento. Publicação ainda não confirmada.')central.current='Versão 1.2.0: cartões compactos, ficha de leitura em abas, histórico recolhido e navegação interna.';
@@ -132,7 +133,7 @@ async function lock(){
  if(busy){resetLock();return}
  clearTimeout(lockTimer);syncConfig=null;syncMessages=[];syncLastCheck=0;syncNext=0;syncPendingBackup=false;$('sync-code').textContent='';$('sync-results').replaceChildren();trusted=null;key=null;state=null;draft=null;viewedId=null;secretsOpened=false;
  $('view-title').textContent='';$('view-id').textContent='';$('view-tabs').replaceChildren();$('view-body').replaceChildren();$('edit-title').textContent='';$('edit-id').textContent='';
- for(const id of ['fields','custom','secrets','attachments','history','projects','stats','target','storage-details','recovery-details','export-project','import-preview'])$(id).replaceChildren();
+ for(const id of ['fields','custom','secrets','attachments','history','projects','stats','target','storage-details','recovery-details','export-project','import-preview','accounts-body'])$(id).replaceChildren();
  for(const id of ['note','import-text','search','attach','import-file'])$(id).value='';
  msg();authUI();$('auth-submit').disabled=true;
  try{await dbPut('trusted-access',null)}catch{msg('Não foi possível revogar a chave lembrada. Revise o armazenamento do navegador antes de fechar.')}finally{$('auth-submit').disabled=false}
@@ -223,7 +224,7 @@ function renderProjectTab(p,tab){
   for(const x of p.custom||[])if(/^(branch|blob|criação do repositório|worker|última implantação|base d1|verificação pela central|escopo da consulta)/i.test(x.name))readField(out,x.name,x.value,String(x.value||'').length>280);
   readField(out,'Repositório GitHub',p.repo);
   readField(out,'URL publicada',p.site);
-  readField(out,'Conta utilizada (sem senha)',p.account);
+  readField(out,'Conta utilizada (sem senha)',p.account);renderProjectAccounts(out,p);
   readField(out,'Limitações / plano',p.limits,true);
   const links=el('div',undefined,'actions');addLinks(links,p);out.append(links)
  }else if(tab==='Desenvolvimento'){
@@ -508,9 +509,95 @@ $('template').onclick=()=>run(async()=>{
  const close=el('button','Fechar','secondary');close.type='button';close.onclick=()=>dialog.close();
  actions.append(copy,dl,close);dialog.append(actions,status);dialog.addEventListener('close',()=>{dialog.remove()},{once:true});document.body.append(dialog);dialog.showModal();area.setSelectionRange(0,0);area.scrollTop=0;close.focus();
 });
+// Private, local account directory. No OAuth grants or secrets are stored here.
+const ACCOUNT_SERVICES=['Cloudflare','GitHub','Render','Google Drive','Google Apps Script','Google OAuth','TMDB','Stremio','Vercel','Netlify','Supabase','Firebase','Outros'];
+const accountIdOK=x=>typeof x==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(x);
+const accountText=(x,n)=>typeof x==='string'&&x.length<=n&&x===x.trim()&&!/[\u0000-\u001f\u007f]/.test(x);
+const accountEmailOK=x=>accountText(x,254)&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x);
+const accountServiceOK=x=>ACCOUNT_SERVICES.includes(x);
+const accountProjectKey=p=>p.repo?'repo:'+normIdentity(p.repo):'name:'+normIdentity(p.name);
+const accountLinkMatches=(link,p)=>link.projectId===p.id&&link.projectKey===accountProjectKey(p);
+function accountRegistry(s){
+ const r=s.accountRegistry;
+ if(r===undefined)return {identities:[],platforms:[],links:[]};
+ if(!r||!Array.isArray(r.identities)||!Array.isArray(r.platforms)||!Array.isArray(r.links)||r.identities.length>500||r.platforms.length>2000||r.links.length>10000)throw Error('Cadastro de contas inválido.');
+ const ids=new Set(),emails=new Set(),platformIds=new Set(),platformKeys=new Set(),defaults=new Set(),linkKeys=new Set();
+ for(const x of r.identities){if(!x||!accountIdOK(x.id)||!accountEmailOK(x.email)||!accountText(x.label,100)||!x.label||Object.keys(x).some(k=>!['id','label','email'].includes(k))||ids.has(x.id)||emails.has(x.email.toLowerCase()))throw Error('Identidade de conta inválida ou duplicada.');ids.add(x.id);emails.add(x.email.toLowerCase())}
+ for(const x of r.platforms){const k=x?.identityId+'|'+x?.service;if(!x||!accountIdOK(x.id)||!ids.has(x.identityId)||!accountServiceOK(x.service)||!accountText(x.username,100)||typeof x.isDefault!=='boolean'||Object.keys(x).some(k=>!['id','identityId','service','username','isDefault'].includes(k))||platformIds.has(x.id)||platformKeys.has(k)||(x.isDefault&&defaults.has(x.service)))throw Error('Plataforma de conta inválida ou duplicada.');platformIds.add(x.id);platformKeys.add(k);if(x.isDefault)defaults.add(x.service)}
+ for(const x of r.links){const k=x?.projectId+'|'+x?.projectKey+'|'+x?.platformId;if(!x||!Number.isSafeInteger(x.projectId)||x.projectId<0||!accountText(x.projectKey,2048)||!x.projectKey||!platformIds.has(x.platformId)||Object.keys(x).some(k=>!['projectId','projectKey','platformId'].includes(k))||linkKeys.has(k))throw Error('Vínculo de conta inválido ou duplicado.');linkKeys.add(k)}
+ return r
+}
+function accountSetDefault(r,id,yes){
+ const row=r.platforms.find(x=>x.id===id);if(!row)throw Error('Plataforma não encontrada.');
+ if(yes)for(const x of r.platforms)if(x.service===row.service)x.isDefault=x.id===id;
+ else row.isDefault=false
+}
+function accountBind(r,p,platformId){
+ if(!r.platforms.some(x=>x.id===platformId))throw Error('Conta de serviço não encontrada.');
+ if(r.links.some(x=>accountLinkMatches(x,p)&&x.platformId===platformId))return false;
+ r.links.push({projectId:p.id,projectKey:accountProjectKey(p),platformId});return true
+}
+function accountLabel(r,platform){const a=r.identities.find(x=>x.id===platform.identityId);return platform.service+' — '+a.label+' ('+a.email+')'+(platform.username?' · '+platform.username:'')+(platform.isDefault?' · padrão':'')}
+function accountSave(edit,note){
+ return async()=>{if(!key||dirty())throw Error('Confirme o backup antes de alterar contas.');const next=clone(state);next.accountRegistry=clone(accountRegistry(next));if(edit(next.accountRegistry,next)===false){msg('Nenhuma alteração.');return}accountRegistry(next);const central=next.projects.find(p=>p.id===0);if(central)central.history.push({at:now(),note});await mutate(next)}
+}
+function accountOption(select,value,label){const o=el('option',label);o.value=value;select.append(o)}
+function accountSelect(label,choices){const wrap=el('label',label),input=el('select');for(const [value,title] of choices)accountOption(input,value,title);wrap.append(input);return {wrap,input}}
+function accountInput(label,value='',type='text'){const wrap=el('label',label),input=el('input');input.type=type;input.value=value;input.autocomplete='off';input.maxLength=type==='email'?254:100;wrap.append(input);return {wrap,input}}
+function renderProjectAccounts(out,p){
+ const r=accountRegistry(state),links=r.links.filter(x=>accountLinkMatches(x,p));
+ const block=el('section',undefined,'read-field');block.append(el('h2','Contas vinculadas'));
+ if(!links.length)block.append(el('p','Nenhuma conta explicitamente vinculada. Uma conta padrão não equivale a autorização automática.','muted'));
+ for(const l of links){const platform=r.platforms.find(x=>x.id===l.platformId);if(platform)readField(block,platform.service,accountLabel(r,platform)+'\nAutorização de integração: não verificada por este cadastro.')}
+ block.append(button('Gerenciar contas e acessos',()=>openAccounts(p.id)));out.append(block)
+}
+function openAccounts(projectIdSelected){
+ if(!key||dirty())return;
+ show('accounts-panel');renderAccounts(projectIdSelected)
+}
+function renderAccounts(projectIdSelected){
+ const out=$('accounts-body');out.replaceChildren();const r=accountRegistry(state);
+ const add=el('section',undefined,'read-field');add.append(el('h2','1. Identidades'));
+ const list=el('div');
+ function identityForm(existing){
+  const name=accountInput('Identificação',existing?.label||''),email=accountInput('E-mail',existing?.email||'','email');
+  const fields=el('div',undefined,'fields');fields.append(name.wrap,email.wrap);
+  const action=button(existing?'Salvar identidade':'Cadastrar identidade',async()=>{const label=name.input.value.trim(),mail=email.input.value.trim();if(!accountText(label,100)||!label||!accountEmailOK(mail))throw Error('Informe identificação e e-mail válidos.');await accountSave(rr=>{const row=rr.identities.find(x=>x.id===existing?.id);if(row){if(row.label===label&&row.email===mail)return false;row.label=label;row.email=mail}else rr.identities.push({id:crypto.randomUUID(),label,email:mail})},'Cadastro privado de identidade atualizado.')()});
+  return [fields,action]
+ }
+ for(const item of r.identities){const d=el('details',undefined,'read-field');d.append(el('summary',item.label+' · '+item.email),...identityForm(item));
+  if(!r.platforms.some(x=>x.identityId===item.id))d.append(button('Remover identidade',async()=>{if(confirm('Remover esta identidade sem plataformas vinculadas?'))await accountSave(rr=>{if(rr.platforms.some(x=>x.identityId===item.id))throw Error('Identidade em uso.');rr.identities=rr.identities.filter(x=>x.id!==item.id)},'Identidade privada removida.')()}));
+  list.append(d)}
+ add.append(list,...identityForm(null));out.append(add);
+ const services=el('section',undefined,'read-field');services.append(el('h2','2. Contas por plataforma'));
+ if(!r.identities.length){services.append(el('p','Cadastre uma identidade primeiro.','muted'));out.append(services);return}
+ for(const row of r.platforms){
+  const d=el('details',undefined,'read-field');d.append(el('summary',accountLabel(r,row)));
+  const user=accountInput('Usuário / identificação na plataforma',row.username);const def=el('input');def.type='checkbox';def.checked=row.isDefault;const defLabel=el('label','Conta padrão desta plataforma');defLabel.prepend(def);
+  d.append(user.wrap,defLabel,button('Salvar plataforma',accountSave(rr=>{const x=rr.platforms.find(x=>x.id===row.id);const u=user.input.value.trim();if(!accountText(u,100))throw Error('Identificação inválida.');if(x.username===u&&x.isDefault===def.checked)return false;x.username=u;accountSetDefault(rr,row.id,def.checked)},'Conta de plataforma atualizada.')));
+  if(!r.links.some(x=>x.platformId===row.id))d.append(button('Remover plataforma',async()=>{if(confirm('Remover esta conta de plataforma?'))await accountSave(rr=>{if(rr.links.some(x=>x.platformId===row.id))throw Error('Conta em uso.');rr.platforms=rr.platforms.filter(x=>x.id!==row.id)},'Conta de plataforma removida.')()}));
+  services.append(d)
+ }
+ const ident=accountSelect('Identidade',r.identities.map(x=>[x.id,x.label+' · '+x.email]));
+ const service=accountSelect('Plataforma',ACCOUNT_SERVICES.map(x=>[x,x])),username=accountInput('Usuário (opcional)');
+ const def=el('input');def.type='checkbox';const dl=el('label','Definir como conta padrão');dl.prepend(def);
+ services.append(ident.wrap,service.wrap,username.wrap,dl,button('Adicionar plataforma',accountSave(rr=>{const u=username.input.value.trim();if(!accountText(u,100))throw Error('Identificação inválida.');if(rr.platforms.some(x=>x.identityId===ident.input.value&&x.service===service.input.value))throw Error('Esta identidade já possui a plataforma.');const id=crypto.randomUUID();rr.platforms.push({id,identityId:ident.input.value,service:service.input.value,username:u,isDefault:false});accountSetDefault(rr,id,def.checked)},'Conta de plataforma cadastrada.')));
+ out.append(services);
+ const binds=el('section',undefined,'read-field');binds.append(el('h2','3. Vínculos com projetos'),el('p','Escolha explicitamente a conta. Contas padrão são sugestões; o cadastro não concede acesso às APIs.','muted'));
+ for(const l of r.links){const p=state.projects.find(p=>accountLinkMatches(l,p)),row=r.platforms.find(x=>x.id===l.platformId);const item=el('div',undefined,'read-field');item.append(el('h3',p?projectId(p.id)+' — '+p.name:'Vínculo requer revisão — '+projectId(l.projectId)),el('p',accountLabel(r,row)),button('Desvincular',async()=>{if(confirm('Remover apenas este vínculo?'))await accountSave(rr=>{rr.links=rr.links.filter(x=>!(x.projectId===l.projectId&&x.projectKey===l.projectKey&&x.platformId===l.platformId))},'Vínculo de conta removido.')()}));binds.append(item)}
+ if(r.platforms.length){
+ const project=accountSelect('Projeto',state.projects.map(p=>[String(p.id),projectId(p.id)+' — '+p.name]));if(projectIdSelected!==undefined)project.input.value=String(projectIdSelected);
+ const choices=[...r.platforms].sort((a,b)=>a.service.localeCompare(b.service)||Number(b.isDefault)-Number(a.isDefault));const platform=accountSelect('Conta de serviço',choices.map(x=>[x.id,accountLabel(r,x)]));
+ binds.append(project.wrap,platform.wrap,button('Vincular conta',accountSave((rr,next)=>{const p=next.projects.find(p=>p.id===Number(project.input.value));if(!p)throw Error('Projeto não encontrado.');return accountBind(rr,p,platform.input.value)},'Vínculo de conta cadastrado.')))
+ }else binds.append(el('p','Adicione uma plataforma primeiro.','muted'));
+ out.append(binds)
+}
+$('accounts-open').onclick=()=>run(()=>openAccounts());
+$('accounts-back').onclick=()=>{render();show('dashboard')};
+
 for(const e of ['pointerdown','keydown'])document.addEventListener(e,resetLock,{passive:true});
 let swRegistration=null;
-$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 01. Se houver nova versão, o aplicativo avisará.')});
+$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 02. Se houver nova versão, o aplicativo avisará.')});
 (async()=>{try{
  if(!crypto.subtle||!window.indexedDB)throw Error('Abra por HTTPS ou localhost em navegador compatível.');
  db=await dbOpen();record=await dbGet('record');folder=await dbGet('folder');authUI();
