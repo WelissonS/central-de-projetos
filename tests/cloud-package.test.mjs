@@ -5,7 +5,7 @@ const app=await readFile(new URL('../app.js',import.meta.url),'utf8');
 const storage=await readFile(new URL('../storage.js',import.meta.url),'utf8');
 const part=(s,a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i);if(i<0||j<0)throw Error('source anchors missing');return s.slice(i,j)};
 const source=[
- 'const enc=new TextEncoder(),dec=new TextDecoder();',
+ 'const SCHEMA=1,enc=new TextEncoder(),dec=new TextDecoder();',
  part(app,'const b64=','function el('),
  part(app,'async function derive(','async function persist('),
  part(app,'const ACCOUNT_SERVICES=','function accountSave('),
