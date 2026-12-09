@@ -1,4 +1,4 @@
-# Validação da versão experimental 1.4.0 — build 13
+# Validação da versão experimental 1.4.0 — build 14
 
 Não publicar na instalação em produção antes da validação. Não usar o cofre real no primeiro ensaio. Nenhum arquivo pessoal ou segredo deve ser versionado.
 
@@ -7,6 +7,10 @@ Não publicar na instalação em produção antes da validação. Não usar o co
 - `node tests/ui-smoke.test.mjs`: interface simulada; não equivale a navegador.
 - `node tests/quota-policy.test.mjs`: limites, projeção e avaliação preventiva.
 - `node tests/cloud-package.test.mjs`: WebCrypto real, ZIP, recuperação, senha errada e adulteração.
+
+- `node tests/recovery-guard.test.mjs`: segurança de recuperação simulada.
+
+A validação automática é limitada à ramificação experimental, sem implantação ou segredos. O resultado de CI deve ser conferido antes de considerar os testes aprovados.
 
 ## Ensaio em navegador isolado
 
