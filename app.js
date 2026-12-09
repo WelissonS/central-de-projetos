@@ -669,14 +669,46 @@ function quotaMeter(out,label,n,limit,format=v=>v.toLocaleString('pt-BR')){
  if(pct>=70)p.append(el('p',pct>=95?'Atenção: faixa crítica.':pct>=85?'Atenção: faixa elevada.':'Atenção: faixa preventiva.','warn'));
  out.append(p)
 }
+
+function quotaOverview(q,p){
+ const result=[
+  {name:'Workers cadastrados',used:q?q.workers.length:null,limit:100,format:'count'},
+  {name:'Bancos D1 cadastrados',used:q?q.databases.length:null,limit:10,format:'count'},
+  {name:'Armazenamento D1 — conta inteira',used:q?q.databases.reduce((n,x)=>n+x.bytes,0):null,limit:5e9,format:'bytes'},
+  {name:'Requisições Workers — dia UTC',used:q&&q.analytics.length?q.analytics.reduce((n,x)=>n+x.requests,0):null,limit:100000,format:'count',partial:!!q&&q.analytics.length<q.workers.length},
+  {name:'Armazenamento R2 — conta inteira',used:null,limit:10e9,format:'byteMonths',admin:p.r2Bytes},
+  {name:'R2 — operações classe A/mês',used:null,limit:1000000,format:'count',admin:p.r2ClassA},
+  {name:'R2 — operações classe B/mês',used:null,limit:10000000,format:'count',admin:p.r2ClassB},
+  {name:'D1 — banco da Central',used:null,limit:500000000,format:'bytes',admin:p.d1Bytes}
+ ];
+ return result
+}
+function quotaDisplay(n,format){
+ return n===null?'Não medido':format==='bytes'?quotaBytes(n):format==='byteMonths'?quotaBytes(n)+'-mês':n.toLocaleString('pt-BR')
+}
+function renderQuotaOverview(out,q){
+ const h=el('section',undefined,'quota-overview');
+ h.append(el('h2','Consumo observado e franquias'),el('p','Consumo observado = última medição disponível. Franquia = referência gratuita. Limite preventivo = regra da Central, não espaço usado ou contratado.','muted'));
+ if(q){readField(h,'Última coleta',monitorDate(q.checkedAt));readField(h,'Requisições observadas entre (UTC)',q.dayStart+' e '+q.checkedAt)}
+ else h.append(el('p','Não há coleta disponível. Nenhuma métrica desconhecida será mostrada como zero.','warn'));
+ const grid=el('div',undefined,'quota-grid');
+ for(const x of quotaOverview(q,quotaPolicy(state))){
+  const card=el('article',undefined,'quota-card');
+  card.append(el('h3',x.name),el('p',quotaDisplay(x.used,x.format),'quota-observed'),el('p',x.used===null?'Consumo ainda não medido':'Consumo observado'+(x.partial?' · parcial':''),'muted'),el('p','Franquia de referência: '+quotaDisplay(x.limit,x.format),'quota-reference'));
+  if(x.used!==null){const m=el('progress');m.className='meter';m.max=100;m.value=Math.min(100,100*x.used/x.limit);card.append(m,el('p',(100*x.used/x.limit).toLocaleString('pt-BR',{maximumFractionDigits:4})+'% da referência','muted'));if(x.used/x.limit>=.7)card.append(el('p','Consumo elevado: revise a conta.','warn'))}
+  if(x.admin!==undefined)card.append(el('p','Limite preventivo da Central: '+quotaDisplay(x.admin,x.format==='byteMonths'?'bytes':x.format),'quota-admin'));
+  grid.append(card)
+ }
+ h.append(grid);out.append(h)
+}
+
 async function openQuotas(){
  if(!key||dirty())return;const c=await syncRead();if(!key)return;show('quota-panel');const out=$('quota-body');out.replaceChildren();const q=latestQuota(state.cloudflareQuota,c?.quota);
  out.append(el('p','Fotografia recebida ou importada, não leitura ao vivo nem faturamento. Limites de referência do plano Free; franquias compartilhadas pela conta. Avisos são informativos, não bloqueiam consumo.','muted'));
- renderQuotaPolicy(out,q);
- if(!q){out.append(el('p','Nenhuma fotografia registrada. Importe a configuração privada para começar.','muted'));return}
- readField(out,'Coleta em',monitorDate(q.checkedAt));readField(out,'Período de requisições (UTC)',q.dayStart+' até '+q.checkedAt);
- if(Date.now()-Date.parse(q.checkedAt)>86400000)out.append(el('p','Fotografia com mais de 24 horas: atualize antes de tomar decisões.','warn'));
- quotaMeter(out,'Workers cadastrados',q.workers.length,100);quotaMeter(out,'Bancos D1',q.databases.length,10);quotaMeter(out,'Armazenamento D1',q.databases.reduce((n,x)=>n+x.bytes,0),5e9,quotaBytes);quotaMeter(out,'Requisições Workers registradas no período',q.analytics.reduce((n,x)=>n+x.requests,0),100000);
+ renderQuotaOverview(out,q);
+ if(q&&Date.now()-Date.parse(q.checkedAt)>86400000)out.append(el('p','Fotografia com mais de 24 horas: atualize antes de tomar decisões.','warn'));
+ const config=el('details',undefined,'read-field');config.append(el('summary','Configurar limites preventivos e consultar projeções'));renderQuotaPolicy(config,q);out.append(config);
+ if(!q){out.append(el('p','Importe a configuração privada para iniciar as medições.','muted'));return}
  readField(out,'Namespaces KV',String(q.kvCount));readField(out,'Buckets R2',String(q.r2Count));
  out.append(el('h2','Por recurso'));
  for(const name of q.workers){const a=q.analytics.find(x=>x.name===name);readField(out,'Worker — '+name,a?a.requests.toLocaleString('pt-BR')+' requisições · '+a.errors.toLocaleString('pt-BR')+' erros':'Sem registro retornado no período; não confirmado como zero.')}
@@ -1003,7 +1035,7 @@ function assessR2Write(p,m,plan,at=Date.now()){
  return {allowed:true,projectedByteMonths:projected}
 }
 function renderQuotaPolicy(out,q){
- const policy=quotaPolicy(state),section=el('section',undefined,'read-field');section.append(el('h2','Limites administrativos da Central'),el('p','Limites planejados para operações da própria Central, não bloqueios do Cloudflare. O envio online está desativado. Valores somente podem ser reduzidos nesta fase.','muted'));
+ const policy=quotaPolicy(state),section=el('section',undefined,'read-field');section.append(el('h2','Limites administrativos da Central'),el('p','Limites planejados para operações da própria Central, não bloqueios do Cloudflare. O envio online está desativado. É possível ajustá-los até os tetos administrativos iniciais; eles não representam consumo.','muted'));
  const controls=[],spec=[['r2Bytes','R2 — espaço máximo (GB decimais)',1e9],['r2ClassA','R2 — operações classe A / mês',1],['r2ClassB','R2 — operações classe B / mês',1],['d1Bytes','D1 — espaço máximo da Central (MB decimais)',1e6]];
  for(const [k,label,unit] of spec){const field=el('label',label),input=el('input');input.type='number';input.min=String(unit===1?1:0.001);input.step=String(unit===1?1:0.001);input.max=String(ADMIN_CEILINGS[k]/unit);input.value=String(policy[k]/unit);field.append(input);section.append(field);controls.push({k,input,unit})}
  section.append(button('Salvar limites',async()=>{
@@ -1023,7 +1055,7 @@ function renderQuotaPolicy(out,q){
 
 for(const e of ['pointerdown','keydown'])document.addEventListener(e,resetLock,{passive:true});
 let swRegistration=null;
-$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 11. Se houver nova versão, o aplicativo avisará.')});
+$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 12. Se houver nova versão, o aplicativo avisará.')});
 (async()=>{try{
  if(!crypto.subtle||!window.indexedDB)throw Error('Abra por HTTPS ou localhost em navegador compatível.');
  db=await dbOpen();record=await dbGet('record');folder=await dbGet('folder');authUI();
