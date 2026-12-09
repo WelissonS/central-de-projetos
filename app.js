@@ -1,6 +1,6 @@
 'use strict';
 const VERSION='1.4.0', SCHEMA=1, $=id=>document.getElementById(id), enc=new TextEncoder(), dec=new TextDecoder();
-const sections=['auth','gate','dashboard','project-view','editor','import-panel','storage-panel','recovery-panel','sync-panel','accounts-panel','quota-panel']; const statuses=['Em andamento','Em pausa','Planejado','Finalizado','Arquivado'];
+const sections=['auth','gate','dashboard','project-view','editor','import-panel','storage-panel','recovery-panel','sync-panel','accounts-panel','quota-panel','discovery-panel']; const statuses=['Em andamento','Em pausa','Planejado','Finalizado','Arquivado'];
 const defs=[['name','Nome do projeto'],['type','Tipo (HTML, site, add-on, radar...)'],['status','Status','select'],['version','Versão atual'],['created','Data de início','date'],['services','Serviços utilizados'],['repo','Repositório GitHub'],['site','URL publicada'],['account','Conta utilizada (sem senha)'],['limits','Limitações / plano','area'],['description','Objetivo do projeto','area'],['done','O que já foi feito','area'],['current','Onde paramos','area'],['next','Próximas etapas / pendências','area'],['notes','Observações técnicas / links adicionais','area']];
 let db, record, key, state, folder, draft, pendingFileMode, busy=false, lockTimer, editingIndex=-1;
 const now=()=>new Date().toISOString(), clone=x=>JSON.parse(JSON.stringify(x)), projectId=n=>'Projeto '+String(n).padStart(2,'0');
@@ -16,6 +16,7 @@ function show(id){
  if(id!=='sync-panel')$('sync-results').replaceChildren();
  if(id!=='accounts-panel')$('accounts-body').replaceChildren();
  if(id!=='quota-panel')$('quota-body').replaceChildren();
+ if(id!=='discovery-panel'){$('discovery-body').replaceChildren();$('discovery-file').value='';}
  if(id!=='accounts-panel')$('private-setup-file').value='';
  if(id!=='recovery-panel')$('cloud-check').value='';
  if(id!=='editor'){secretsOpened=false;$('secrets').replaceChildren();$('add-secret').hidden=true;}
@@ -48,8 +49,8 @@ function replaceRecord(expected,next){return new Promise((res,rej)=>{const t=db.
 async function derive(password,salt){const base=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt:unb64(salt),iterations:600000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
 async function seal(data,k,salt){const iv=crypto.getRandomValues(new Uint8Array(12));return {format:'central-projetos',schema:SCHEMA,kdf:'PBKDF2-SHA256-600000',cipher:'AES-256-GCM',salt,iv:b64(iv),data:b64(await crypto.subtle.encrypt({name:'AES-GCM',iv},k,enc.encode(JSON.stringify(data))))}}
 function validateEnvelope(e){if(!e||e.format!=='central-projetos'||e.schema!==1||e.kdf!=='PBKDF2-SHA256-600000'||e.cipher!=='AES-256-GCM'||typeof e.data!=='string'||typeof e.salt!=='string'||typeof e.iv!=='string'||unb64(e.salt).length!==16||unb64(e.iv).length!==12)throw Error('Backup incompatível ou inválido.');return e}
-async function unseal(e,k){validateEnvelope(e);let x;try{x=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(e.iv)},k,unb64(e.data))))}catch{throw Error('Senha incorreta ou arquivo adulterado.')}if(!x||x.schema!==1||!Array.isArray(x.projects)||!Number.isSafeInteger(x.revision)||!Number.isSafeInteger(x.nextId)||!x.projects.every(p=>Number.isSafeInteger(p.id)&&Array.isArray(p.history)&&Array.isArray(p.attachments)&&Array.isArray(p.custom)&&Array.isArray(p.secrets)))throw Error('Estrutura do arquivo inválida.');accountRegistry(x);quotaSnapshot(x.cloudflareQuota);resourceRegistry(x);return x}
-async function persist(next){normalizeState(next);accountRegistry(next);quotaSnapshot(next.cloudflareQuota);resourceRegistry(next);const envelope=await seal(next,key,record.envelope.salt);const r={envelope,confirmed:null,confirmedAt:null};await replaceRecord(record,r);record=r;state=next}
+async function unseal(e,k){validateEnvelope(e);let x;try{x=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(e.iv)},k,unb64(e.data))))}catch{throw Error('Senha incorreta ou arquivo adulterado.')}if(!x||x.schema!==1||!Array.isArray(x.projects)||!Number.isSafeInteger(x.revision)||!Number.isSafeInteger(x.nextId)||!x.projects.every(p=>Number.isSafeInteger(p.id)&&Array.isArray(p.history)&&Array.isArray(p.attachments)&&Array.isArray(p.custom)&&Array.isArray(p.secrets)))throw Error('Estrutura do arquivo inválida.');accountRegistry(x);quotaSnapshot(x.cloudflareQuota);resourceRegistry(x);githubDiscovery(x.githubDiscovery);return x}
+async function persist(next){normalizeState(next);accountRegistry(next);quotaSnapshot(next.cloudflareQuota);resourceRegistry(next);githubDiscovery(next.githubDiscovery);const envelope=await seal(next,key,record.envelope.salt);const r={envelope,confirmed:null,confirmedAt:null};await replaceRecord(record,r);record=r;state=next}
 async function mutate(next){next.revision=state.revision+1;next.updated=now();next.appVersion=VERSION;await persist(next);await gateOrDash(true)}
 function dirty(){return record?.confirmed!==state?.revision||state?.appVersion!==VERSION}
 // A confirmação de uma revisão é independente da permissão temporária da pasta.
@@ -136,8 +137,8 @@ async function lock(){
  if(busy){resetLock();return}
  clearTimeout(lockTimer);syncConfig=null;syncMessages=[];syncLastCheck=0;syncNext=0;syncPendingBackup=false;$('sync-code').textContent='';$('sync-results').replaceChildren();trusted=null;key=null;state=null;draft=null;viewedId=null;secretsOpened=false;
  $('view-title').textContent='';$('view-id').textContent='';$('view-tabs').replaceChildren();$('view-body').replaceChildren();$('edit-title').textContent='';$('edit-id').textContent='';
- for(const id of ['fields','custom','secrets','attachments','history','projects','stats','target','storage-details','recovery-details','export-project','import-preview','accounts-body','quota-body'])$(id).replaceChildren();
- for(const id of ['note','import-text','search','attach','import-file','private-setup-file'])$(id).value='';
+ for(const id of ['fields','custom','secrets','attachments','history','projects','stats','target','storage-details','recovery-details','export-project','import-preview','accounts-body','quota-body','discovery-body'])$(id).replaceChildren();
+ for(const id of ['note','import-text','search','attach','import-file','private-setup-file','discovery-file'])$(id).value='';
  msg();authUI();$('auth-submit').disabled=true;
  try{await dbPut('trusted-access',null)}catch{msg('Não foi possível revogar a chave lembrada. Revise o armazenamento do navegador antes de fechar.')}finally{$('auth-submit').disabled=false}
 }
@@ -279,7 +280,7 @@ function edit(id,tab='Visão geral'){editingIndex=state.projects.findIndex(p=>p.
 $('add-field').onclick=()=>pair($('custom'),{});$('add-secret').onclick=()=>{if(secretsOpened)pair($('secrets'),{},true)};$('unlock-secrets').onclick=()=>run(async()=>{if(!await masterCheck('Acessar credenciais privadas'))return;secretsOpened=true;$('secrets').replaceChildren();draft.secrets.forEach(x=>pair($('secrets'),x,true));$('add-secret').hidden=false;$('unlock-secrets').hidden=true});
 function renderAttachments(){$('attachments').replaceChildren();for(const a of draft.attachments){const r=el('div',undefined,'entry');r.append(el('strong',a.name),el('p',Math.ceil(a.size/1024)+' KB','muted'));const actions=el('div',undefined,'actions');actions.append(button('Baixar',()=>download(new Blob([unb64(a.data)],{type:'application/octet-stream'}),a.name)),button('Remover',()=>{if(confirm('Remover o anexo?')){draft.attachments=draft.attachments.filter(x=>x!==a);renderAttachments()}}));r.append(actions);$('attachments').append(r)}}
 $('attach').onchange=()=>run(async()=>{const fs=[...$('attach').files];if(fs.some(f=>f.size>20*1024*1024)||draft.attachments.reduce((n,a)=>n+a.size,0)+fs.reduce((n,f)=>n+f.size,0)>40*1024*1024)throw Error('Limite de anexos excedido.');for(const f of fs)draft.attachments.push({name:f.name,size:f.size,data:b64(await f.arrayBuffer())});renderAttachments();$('attach').value=''});
-async function saveProject(archive=false){if(!$('f-name').value.trim()){selectEditTab('Visão geral');$('f-name').reportValidity();return}if(!$('project-form').reportValidity())return;for(const [k] of defs)draft[k]=$('f-'+k).value.trim();if(!draft.name)throw Error('Informe o nome.');draft.custom=collectPairs('custom');if(secretsOpened)draft.secrets=collectPairs('secrets');if(draft.id===0){draft.name='Central de Projetos';draft.version=VERSION;draft.status='Em andamento'}if(archive)draft.status='Arquivado';if(editingIndex>=0&&JSON.stringify(draft)===JSON.stringify(state.projects[editingIndex])&&!$('note').value.trim()){const id=draft.id;draft=null;secretsOpened=false;openProject(id);msg('Nenhuma alteração; backup não necessário.');return}draft.updated=now();draft.history.push({at:now(),note:$('note').value.trim()||(archive?'Projeto arquivado.':editingIndex<0?'Projeto cadastrado.':'Cadastro atualizado.')});const next=clone(state);if(editingIndex<0){next.projects.push(draft);next.nextId++}else next.projects[editingIndex]=draft;await mutate(next);draft=null}
+async function saveProject(archive=false){if(!$('f-name').value.trim()){selectEditTab('Visão geral');$('f-name').reportValidity();return}if(!$('project-form').reportValidity())return;for(const [k] of defs)draft[k]=$('f-'+k).value.trim();if(!draft.name)throw Error('Informe o nome.');if(editingIndex<0&&draft.repo&&state.projects.some(p=>normIdentity(p.repo)===normIdentity(draft.repo)||(p.custom||[]).some(x=>/^Link — /i.test(x.name)&&normIdentity(x.value)===normIdentity(draft.repo))))throw Error('Este repositório já consta em outro cadastro. Revise o projeto existente.');draft.custom=collectPairs('custom');if(secretsOpened)draft.secrets=collectPairs('secrets');if(draft.id===0){draft.name='Central de Projetos';draft.version=VERSION;draft.status='Em andamento'}if(archive)draft.status='Arquivado';if(editingIndex>=0&&JSON.stringify(draft)===JSON.stringify(state.projects[editingIndex])&&!$('note').value.trim()){const id=draft.id;draft=null;secretsOpened=false;openProject(id);msg('Nenhuma alteração; backup não necessário.');return}draft.updated=now();draft.history.push({at:now(),note:$('note').value.trim()||(archive?'Projeto arquivado.':editingIndex<0?'Projeto cadastrado.':'Cadastro atualizado.')});const next=clone(state);if(editingIndex<0){next.projects.push(draft);next.nextId++}else next.projects[editingIndex]=draft;await mutate(next);draft=null}
 $('project-form').onsubmit=e=>{e.preventDefault();run(()=>saveProject())};$('archive').onclick=()=>run(async()=>{if(confirm('Arquivar este projeto? O histórico e os arquivos serão preservados.'))await saveProject(true)});
 $('settings').onclick=()=>{show('gate');$('gate-title').textContent='Backups e pasta';$('gate-info').textContent='Gerencie sua pasta e crie uma nova cópia conferida.';folderStatus();if(!dirty()){const b=button('Voltar ao painel',()=>{b.remove();render();show('dashboard')});b.id='back-clean';$('gate').querySelector('.actions').append(b)}};
 function parseReport(raw){
@@ -438,13 +439,14 @@ async function syncPull(manual=false){
  const c=await syncRead();if(!c||(!manual&&!c.automatic))return;
  const received=await syncFetch(c);syncLastCheck=Date.now();syncNext=syncLastCheck+5*60000;syncMessages=received;syncBadge();
  // Process only the contiguous prefix of confirmed or automatically applicable messages.
- const next=clone(state),applied=[], consumed=[],checks={...(c.checks||{})};let quota=latestQuota(state.cloudflareQuota,c.quota);
+ const next=clone(state),applied=[], consumed=[],checks={...(c.checks||{})};let quota=latestQuota(state.cloudflareQuota,c.quota),discovery=latestDiscovery(state.githubDiscovery,c.discovery);
  for(const m of received){
   if(m.kind==='report'){if(syncHistoryHas(m.payload)){consumed.push(m.id);continue}break}
   let x;try{x=JSON.parse(m.payload)}catch{break}
   if(x?.type==='cloudflare-quota-v1'){
    try{const fresh=quotaMessage(x);quota=latestQuota(quota,fresh);consumed.push(m.id);continue}catch{break}
   }
+  if(x?.type==='github-discovery-v1'){try{discovery=latestDiscovery(discovery,discoveryMessage(x));consumed.push(m.id);continue}catch{break}}
   const plan=monitorPlan(x,next.projects);if(!plan)break;
   const {p,changes,source,scope,checkedAt}=plan;
   const marker=monitorPrefix(scope)+'Observação em';
@@ -466,7 +468,7 @@ async function syncPull(manual=false){
   if(!allowed){syncPendingBackup=true;await syncWrite({...c,lastCheck:syncLastCheck});syncBadge();if(screen==='sync-panel')await renderSync();if(manual)msg('Observações novas aguardam autorização de backup. O painel continua disponível.');return}
   await mutate(next);if(dirty()){if(manual)msg('Observações registradas. Confirme o backup antes de concluir a sincronização.');return}
  }
- await syncWrite({...c,lastCheck:syncLastCheck,checks,...(quota?{quota}:{}),cursor:consumed.length?consumed.at(-1):c.cursor});
+ await syncWrite({...c,lastCheck:syncLastCheck,checks,...(quota?{quota}:{}),...(discovery?{discovery}:{}),cursor:consumed.length?consumed.at(-1):c.cursor});
  if(consumed.length)syncMessages=received.filter(m=>m.id>consumed.at(-1));
  syncBadge();if(screen==='sync-panel')await renderSync();
  if(manual)msg(applied.length?applied.length+' observações de serviços registradas.':syncMessages.length?'Mensagens aguardando revisão.':'Caixa de entrada consultada. Nenhuma pendência.');
@@ -845,9 +847,87 @@ function renderResourceAttribution(out,q){
  }
 }
 
+
+function githubDiscovery(q){
+ if(q===undefined)return null;
+ if(!exactFields(q,['checkedAt','repositories'])||!quotaDate(q.checkedAt)||!Array.isArray(q.repositories)||q.repositories.length>1000)throw Error('Inventário GitHub inválido.');
+ const seen=new Set();
+ for(const r of q.repositories){
+  if(!exactFields(r,['fullName','visibility','archived','branch'])||typeof r.fullName!=='string'||!/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9_.-]{1,100}$/.test(r.fullName)||/\/\.{1,2}$/.test(r.fullName)||!['private','public','internal'].includes(r.visibility)||typeof r.archived!=='boolean'||!accountText(r.branch,250)||!r.branch)throw Error('Repositório inválido no inventário.');
+  const k=r.fullName.toLowerCase();if(seen.has(k))throw Error('Repositório duplicado no inventário.');seen.add(k)
+ }
+ return q
+}
+function latestDiscovery(a,b){
+ const safe=x=>{try{return githubDiscovery(x)}catch{return null}},p=safe(a),q=safe(b);
+ if(!p)return q;if(!q)return p;return Date.parse(q.checkedAt)>Date.parse(p.checkedAt)?q:p
+}
+function discoveryMessage(x){
+ if(!exactFields(x,['type','snapshot'])||x.type!=='github-discovery-v1')throw Error('Mensagem de inventário inválida.');
+ return githubDiscovery(x.snapshot)
+}
+const discoveryURL=r=>'https://github.com/'+r.fullName;
+function discoveryMatches(s,r){
+ const repo=normIdentity(discoveryURL(r));
+ return s.projects.filter(p=>normIdentity(p.repo)===repo||(p.custom||[]).some(x=>/^Link — /i.test(x.name)&&normIdentity(x.value)===repo))
+}
+function discoveryCandidates(s,q){
+ return q.repositories.map(r=>({r,matches:discoveryMatches(s,r)}))
+}
+async function importDiscovery(file){
+ if(!file||file.size>256*1024||!key||dirty())throw Error('Confirme o backup e selecione um JSON privado de até 256 KB.');
+ let data;try{data=JSON.parse(await file.text())}catch{throw Error('JSON inválido.')}
+ const q=discoveryMessage(data),c=await syncRead(),old=latestDiscovery(state.githubDiscovery,c?.discovery);
+ if(old&&Date.parse(old.checkedAt)>=Date.parse(q.checkedAt)){msg('Inventário igual ou anterior. Nenhuma alteração.');return}
+ if(!confirm('Registrar '+q.repositories.length+' repositório(s) no inventário privado? Nenhum projeto será cadastrado automaticamente.'))return;
+ if(!await masterCheck('Autorizar inventário privado'))return;
+ if(!key||dirty())throw Error('Confirme o backup antes de importar.');
+ const next=clone(state);next.githubDiscovery=clone(q);next.projects.find(p=>p.id===0)?.history.push({at:now(),note:'Inventário privado de repositórios importado para revisão.'});await mutate(next)
+}
+function reviewDiscoveryCandidate(r){
+ if(!key||dirty()||discoveryMatches(state,r).length)throw Error('Repositório já associado ou backup pendente.');
+ edit(null);$('f-name').value=r.fullName.split('/')[1];$('f-repo').value=discoveryURL(r);$('f-services').value='GitHub';$('f-status').value='Planejado';$('f-current').value='Candidato identificado no inventário GitHub. Nome, status e relação com outros projetos ainda precisam de confirmação.';$('note').value='Cadastro revisado a partir de inventário GitHub; status inicial provisório.';
+ msg('Revise nome, status e finalidade. Só salve se for um projeto realmente distinto.')
+}
+function discoveryResourceSuggestions(s,q){
+ const results=[];
+ for(const r of resourceInventory(q)){
+  if(resourceOwners(s,r.kind,r.name).length)continue;
+  const hits=s.projects.filter(p=>(p.custom||[]).some(x=>{
+   if(typeof x.value!=='string'||x.value.trim()!==r.name)return false;
+   return r.kind==='worker'?(/^Monitoramento — Cloudflare(?: · [^/]+)? \/ Worker$/.test(x.name)||/^Worker(?: Cloudflare)?$/i.test(x.name)): /^(?:Banco D1|Base D1|D1)$/i.test(x.name)
+  }));
+  if(hits.length)results.push({kind:r.kind,name:r.name,projects:hits})
+ }
+ return results
+}
+async function openDiscovery(){
+ if(!key||dirty())return;const c=await syncRead();if(!key)return;show('discovery-panel');const out=$('discovery-body');out.replaceChildren();
+ const q=latestDiscovery(state.githubDiscovery,c?.discovery),quota=latestQuota(state.cloudflareQuota,c?.quota);
+ out.append(el('p','A descoberta apresenta candidatos, não projetos confirmados. O mesmo projeto pode ter vários repositórios. Nenhum repositório, Worker ou banco externo será modificado.','muted'));
+ if(q){
+  readField(out,'Inventário consultado em',monitorDate(q.checkedAt));
+  if(Date.now()-Date.parse(q.checkedAt)>86400000)out.append(el('p','Inventário com mais de 24 horas; pode estar desatualizado.','warn'));
+  const candidates=discoveryCandidates(state,q);out.append(el('h2',candidates.filter(x=>!x.matches.length).length+' candidato(s) à revisão'));
+  for(const {r,matches} of candidates){
+   const d=el('div',undefined,'read-field');d.append(el('h3',r.fullName),el('p',r.visibility+' · branch '+r.branch+(r.archived?' · arquivado no GitHub':''),'muted'));
+   if(matches.length){d.append(el('p','Referenciado por: '+matches.map(p=>projectId(p.id)+' — '+p.name).join('; ')));if(matches.length>1)d.append(el('p','Mais de um cadastro corresponde. Revise a relação.','warn'))}
+   else d.append(button('Revisar como possível projeto',()=>reviewDiscoveryCandidate(r)));
+   out.append(d)
+  }
+ }else out.append(el('p','Nenhum inventário GitHub recebido.','muted'));
+ out.append(el('h2','Sugestões de vínculos Cloudflare'));
+ const suggestions=discoveryResourceSuggestions(state,quota);
+ if(!suggestions.length)out.append(el('p','Nenhuma correspondência exata pendente. Consulte Consumo e cotas para revisar outros recursos.','muted'));
+ for(const r of suggestions){const d=el('div',undefined,'read-field');d.append(el('h3',(r.kind==='worker'?'Worker':'D1')+' — '+r.name),el('p','Correspondência exata em campo do cadastro; requer confirmação.','muted'));for(const p of r.projects)d.append(button('Vincular '+projectId(p.id)+' — '+p.name,async()=>{if(confirm('Confirmar vínculo local deste recurso?'))await resourceChange(r.kind,r.name,p)}));out.append(d)}
+}
+$('discovery-open').onclick=()=>run(openDiscovery);
+$('discovery-back').onclick=()=>{render();show('dashboard')};
+$('discovery-file').onchange=()=>run(async()=>{const f=$('discovery-file').files[0];$('discovery-file').value='';if(f)await importDiscovery(f)});
+
 for(const e of ['pointerdown','keydown'])document.addEventListener(e,resetLock,{passive:true});
 let swRegistration=null;
-$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 08. Se houver nova versão, o aplicativo avisará.')});
+$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 09. Se houver nova versão, o aplicativo avisará.')});
 (async()=>{try{
  if(!crypto.subtle||!window.indexedDB)throw Error('Abra por HTTPS ou localhost em navegador compatível.');
  db=await dbOpen();record=await dbGet('record');folder=await dbGet('folder');authUI();

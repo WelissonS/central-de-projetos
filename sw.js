@@ -1,12 +1,12 @@
-const CACHE='central-1.4.0-build08';
-const FILES=['./index.html','./style.css?build=14008','./app.js?build=14008','./storage.js?build=14008','./ui-extra.js?build=14008','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
+const CACHE='central-1.4.0-build09';
+const FILES=['./index.html','./style.css?build=14009','./app.js?build=14009','./storage.js?build=14009','./ui-extra.js?build=14009','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const cache=await caches.open(CACHE);
  await cache.addAll(FILES.map(url=>new Request(url,{cache:'reload'})));
- const style=await cache.match('./style.css?build=14008');if(!style||!(await style.text()).includes('compact-project'))throw new Error('Estilo incompatível');
- const st=await cache.match('./storage.js?build=14008'),ex=await cache.match('./ui-extra.js?build=14008');if(!st||!(await st.text()).includes('etapa 5 de 5')||!ex||!(await ex.text()).includes('const largest='))throw new Error('Recursos incompletos');
- const html=await cache.match('./index.html'),app=await cache.match('./app.js?build=14008');
- if(!html||!(await html.text()).includes('v1.4.0 · build 08')||!app||!((await app.clone().text()).includes('function monitorScope')&&(await app.clone().text()).includes('function accountRegistry')&&(await app.clone().text()).includes('function mergePrivateSetup')&&(await app.clone().text()).includes('function cloudPack')&&(await app.clone().text()).includes('function cloudReadVerified')&&(await app.text()).includes('function resourceRegistry')))throw new Error('Publicação ainda não contém todos os arquivos da compilação 1.4.0');
+ const style=await cache.match('./style.css?build=14009');if(!style||!(await style.text()).includes('compact-project'))throw new Error('Estilo incompatível');
+ const st=await cache.match('./storage.js?build=14009'),ex=await cache.match('./ui-extra.js?build=14009');if(!st||!(await st.text()).includes('etapa 5 de 5')||!ex||!(await ex.text()).includes('const largest='))throw new Error('Recursos incompletos');
+ const html=await cache.match('./index.html'),app=await cache.match('./app.js?build=14009');
+ if(!html||!(await html.text()).includes('v1.4.0 · build 09')||!app||!((await app.clone().text()).includes('function monitorScope')&&(await app.clone().text()).includes('function accountRegistry')&&(await app.clone().text()).includes('function mergePrivateSetup')&&(await app.clone().text()).includes('function cloudPack')&&(await app.clone().text()).includes('function cloudReadVerified')&&(await app.clone().text()).includes('function resourceRegistry')&&(await app.text()).includes('function githubDiscovery')))throw new Error('Publicação ainda não contém todos os arquivos da compilação 1.4.0');
  await self.skipWaiting();
 })()));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
