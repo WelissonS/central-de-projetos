@@ -48,8 +48,8 @@ function replaceRecord(expected,next){return new Promise((res,rej)=>{const t=db.
 async function derive(password,salt){const base=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt:unb64(salt),iterations:600000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
 async function seal(data,k,salt){const iv=crypto.getRandomValues(new Uint8Array(12));return {format:'central-projetos',schema:SCHEMA,kdf:'PBKDF2-SHA256-600000',cipher:'AES-256-GCM',salt,iv:b64(iv),data:b64(await crypto.subtle.encrypt({name:'AES-GCM',iv},k,enc.encode(JSON.stringify(data))))}}
 function validateEnvelope(e){if(!e||e.format!=='central-projetos'||e.schema!==1||e.kdf!=='PBKDF2-SHA256-600000'||e.cipher!=='AES-256-GCM'||typeof e.data!=='string'||typeof e.salt!=='string'||typeof e.iv!=='string'||unb64(e.salt).length!==16||unb64(e.iv).length!==12)throw Error('Backup incompatível ou inválido.');return e}
-async function unseal(e,k){validateEnvelope(e);let x;try{x=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(e.iv)},k,unb64(e.data))))}catch{throw Error('Senha incorreta ou arquivo adulterado.')}if(!x||x.schema!==1||!Array.isArray(x.projects)||!Number.isSafeInteger(x.revision)||!Number.isSafeInteger(x.nextId)||!x.projects.every(p=>Number.isSafeInteger(p.id)&&Array.isArray(p.history)&&Array.isArray(p.attachments)&&Array.isArray(p.custom)&&Array.isArray(p.secrets)))throw Error('Estrutura do arquivo inválida.');accountRegistry(x);quotaSnapshot(x.cloudflareQuota);return x}
-async function persist(next){normalizeState(next);accountRegistry(next);quotaSnapshot(next.cloudflareQuota);const envelope=await seal(next,key,record.envelope.salt);const r={envelope,confirmed:null,confirmedAt:null};await replaceRecord(record,r);record=r;state=next}
+async function unseal(e,k){validateEnvelope(e);let x;try{x=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(e.iv)},k,unb64(e.data))))}catch{throw Error('Senha incorreta ou arquivo adulterado.')}if(!x||x.schema!==1||!Array.isArray(x.projects)||!Number.isSafeInteger(x.revision)||!Number.isSafeInteger(x.nextId)||!x.projects.every(p=>Number.isSafeInteger(p.id)&&Array.isArray(p.history)&&Array.isArray(p.attachments)&&Array.isArray(p.custom)&&Array.isArray(p.secrets)))throw Error('Estrutura do arquivo inválida.');accountRegistry(x);quotaSnapshot(x.cloudflareQuota);resourceRegistry(x);return x}
+async function persist(next){normalizeState(next);accountRegistry(next);quotaSnapshot(next.cloudflareQuota);resourceRegistry(next);const envelope=await seal(next,key,record.envelope.salt);const r={envelope,confirmed:null,confirmedAt:null};await replaceRecord(record,r);record=r;state=next}
 async function mutate(next){next.revision=state.revision+1;next.updated=now();next.appVersion=VERSION;await persist(next);await gateOrDash(true)}
 function dirty(){return record?.confirmed!==state?.revision||state?.appVersion!==VERSION}
 // A confirmação de uma revisão é independente da permissão temporária da pasta.
@@ -198,7 +198,7 @@ function renderHistory(parent,p){
   parent.append(d)
  }
 }
-const VIEW_TABS=['Visão geral','Infraestrutura','Desenvolvimento','Arquivos','Histórico','Credenciais','Monitoramento'];
+const VIEW_TABS=['Visão geral','Infraestrutura','Desenvolvimento','Arquivos','Histórico','Credenciais','Monitoramento','Links e recursos'];
 function openProject(id,tab='Visão geral'){
  const p=state?.projects.find(x=>x.id===id);if(!p)return;
  viewedId=id;$('view-id').textContent=projectId(p.id);$('view-title').textContent=p.name||'Sem nome';$('view-status').textContent=p.status;$('view-status').className='tag '+statusClass(p.status);
@@ -246,6 +246,7 @@ function renderProjectTab(p,tab){
   for(const x of p.custom||[])if(/^arquivo/i.test(x.name))readField(out,x.name+' (referência)',x.value);
  }else if(tab==='Histórico'){renderHistory(out,p)}
  else if(tab==='Monitoramento'){renderMonitoring(out,p)}
+ else if(tab==='Links e recursos'){renderProjectResources(out,p)}
  else{
   out.append(el('p',p.secrets.length?p.secrets.length+' credencial(is) cadastrada(s). Os valores não são exibidos na consulta.':'Nenhuma credencial cadastrada.','muted'));
   out.append(button(p.secrets.length?'Gerenciar credenciais':'+ Cadastrar credencial',()=>edit(p.id,'Credenciais')));
@@ -260,7 +261,7 @@ const EDIT_GROUPS={'Visão geral':['name','type','status','version','created','d
 function selectEditTab(tab){
  if(editTab==='Credenciais'&&tab!=='Credenciais'&&secretsOpened)for(const input of $('secrets').querySelectorAll('input[type=text]')){if(input.autocomplete==='off')input.type='password'}
  editTab=tab;const nav=$('edit-tabs');nav.replaceChildren();
- for(const t of VIEW_TABS.filter(t=>t!=='Monitoramento')){const b=el('button',t,'secondary view-tab');b.type='button';b.setAttribute('aria-pressed',String(t===tab));b.onclick=()=>selectEditTab(t);nav.append(b)}
+ for(const t of VIEW_TABS.filter(t=>!['Monitoramento','Links e recursos'].includes(t))){const b=el('button',t,'secondary view-tab');b.type='button';b.setAttribute('aria-pressed',String(t===tab));b.onclick=()=>selectEditTab(t);nav.append(b)}
  const keys=EDIT_GROUPS[tab]||[];
  for(const l of $('fields').children)l.hidden=!keys.includes(l.dataset.field);
  $('fields').hidden=!keys.length;
@@ -677,6 +678,7 @@ async function openQuotas(){
  out.append(el('h2','Por recurso'));
  for(const name of q.workers){const a=q.analytics.find(x=>x.name===name);readField(out,'Worker — '+name,a?a.requests.toLocaleString('pt-BR')+' requisições · '+a.errors.toLocaleString('pt-BR')+' erros':'Sem registro retornado no período; não confirmado como zero.')}
  for(const db of q.databases)readField(out,'D1 — '+db.name,quotaBytes(db.bytes));
+ renderResourceAttribution(out,q);
  out.append(el('h2','Métricas não coletadas'),el('p','CPU, leituras e escritas D1/KV, armazenamento KV/R2, operações R2, gastos, Cron e picos históricos. Não estimados como zero.','muted'))
 }
 $('private-setup-file').onchange=()=>run(async()=>{const f=$('private-setup-file').files[0];$('private-setup-file').value='';if(f)await importPrivateSetup(f)});
@@ -752,9 +754,100 @@ $('cloud-prepare').onclick=()=>run(prepareCloudPackage);
 $('cloud-check').onchange=()=>run(async()=>{const f=$('cloud-check').files[0];$('cloud-check').value='';if(f)await inspectCloudPackage(f)});
 
 
+
+function projectSafeLink(value){
+ if(typeof value!=='string'||value.length>2048||/[\s\\]/.test(value)||!/^https?:\/\//i.test(value))return null;
+ try{const u=new URL(value);if(u.username||u.password||u.hash||u.search)return null;return u.href}catch{return null}
+}
+function projectResources(p){
+ const links=[],rejected=[],seen=new Set(),details=[];
+ const add=(label,value)=>{if(!value)return;const url=projectSafeLink(value);if(!url){rejected.push(label);return}if(!seen.has(url)){seen.add(url);links.push({label,url})}};
+ add('Repositório',p.repo);add('Site / aplicação',p.site);
+ for(const item of p.custom||[]){
+  if(/^Link — /i.test(item.name))add(item.name.slice(7),item.value);
+  else if(/^(Infraestrutura|Monitorável|Acesso) — /i.test(item.name))details.push({label:item.name,value:item.value})
+ }
+ return {links,rejected,details}
+}
+function renderProjectResources(out,p){
+ const r=projectResources(p);out.append(el('h2','Links registrados'),el('p','Referências do cadastro. Não significam que o serviço está ativo ou acessível.','muted'));
+ for(const l of r.links){const item=el('div',undefined,'read-field'),a=el('a',l.url);a.href=l.url;a.target='_blank';a.rel='noopener noreferrer';item.append(el('h3',l.label),a);out.append(item)}
+ if(!r.links.length)out.append(el('p','Nenhum link seguro registrado.','muted'));
+ if(r.rejected.length)out.append(el('p',r.rejected.length+' referência(s) com formato inválido, parâmetros ou fragmentos ocultados. Revise os dados originais no cadastro privado.','warn'));
+ out.append(el('h2','Recursos e acessos informados'));
+ for(const d of r.details){const box=el('div',undefined,'read-field');box.append(el('h3',d.label),el('p',d.value,'read-text'));out.append(box)}
+ if(!r.details.length)out.append(el('p','Nenhuma descrição estruturada de infraestrutura recebida.','muted'));
+ out.append(button('Editar referências no cadastro',()=>edit(p.id,'Desenvolvimento')))
+}
+// Attribution is explicitly reviewed. Inventory alone does not prove ownership.
+function resourceRegistry(s){
+ const r=s.resourceBindings===undefined?[]:s.resourceBindings;
+ if(!Array.isArray(r)||r.length>10000)throw Error('Vínculos de recursos inválidos.');
+ const seen=new Set();
+ for(const x of r){
+  if(!exactFields(x,['kind','name','projectId','projectKey'])||!['worker','d1'].includes(x.kind)||!resourceName(x.name)||!quotaInt(x.projectId)||!accountText(x.projectKey,2048)||!x.projectKey)throw Error('Vínculo de recurso inválido.');
+  const k=JSON.stringify([x.kind,x.name,x.projectId,x.projectKey]);if(seen.has(k))throw Error('Vínculo de recurso duplicado.');seen.add(k)
+ }
+ return r
+}
+function resourceInventory(q){return q?[...q.workers.map(name=>({kind:'worker',name})),...q.databases.map(d=>({kind:'d1',name:d.name}))]:[]}
+function resourceOwners(s,kind,name){
+ return s.projects.filter(p=>resourceRegistry(s).some(x=>x.kind===kind&&x.name===name&&x.projectId===p.id&&x.projectKey===accountProjectKey(p)))
+}
+function resourceMatches(x,p){return x.projectId===p.id&&x.projectKey===accountProjectKey(p)}
+function resourceTotals(s,q,p){
+ let requests=0,bytes=0,unknown=0,shared=0,exclusive=0;
+ const missing=[];
+ for(const r of resourceInventory(q)){
+  const owners=resourceOwners(s,r.kind,r.name);
+  if(!owners.some(x=>x.id===p.id))continue;
+  if(owners.length>1){shared++;continue}
+  exclusive++;
+  if(r.kind==='worker'){const v=q.analytics.find(x=>x.name===r.name);if(v)requests+=v.requests;else{unknown++;missing.push(r.name)}}
+  else bytes+=q.databases.find(x=>x.name===r.name).bytes
+ }
+ return {requests,bytes,unknown,shared,exclusive,missing}
+}
+async function resourceChange(kind,name,p,remove=false){
+ if(!key||dirty())throw Error('Confirme o backup antes de editar vínculos.');
+ const next=clone(state),r=resourceRegistry(next),match=x=>x.kind===kind&&x.name===name&&resourceMatches(x,p);
+ if(remove){if(!r.some(match))return;next.resourceBindings=r.filter(x=>!match(x))}
+ else{
+  const c=await syncRead(),q=latestQuota(next.cloudflareQuota,c?.quota);
+  if(!resourceInventory(q).some(x=>x.kind===kind&&x.name===name))throw Error('Recurso ausente na fotografia disponível.');
+  const target=next.projects.find(x=>x.id===p.id&&accountProjectKey(x)===accountProjectKey(p));if(!target)throw Error('Projeto alterado.');
+  if(r.some(match)){msg('Vínculo já existente.');return}
+  next.resourceBindings=[...r,{kind,name,projectId:p.id,projectKey:accountProjectKey(p)}]
+ }
+ resourceRegistry(next);next.projects.find(x=>x.id===0)?.history.push({at:now(),note:'Vínculo privado de infraestrutura '+(remove?'removido.':'confirmado.')});await mutate(next)
+}
+function renderResourceAttribution(out,q){
+ out.append(el('h2','Vínculos de recursos por projeto'),el('p','Atribuição somente após confirmação. Recursos compartilhados aparecem nos projetos vinculados, mas não são somados às cotas individuais. Os totais da conta não são alterados.','muted'));
+ const inventory=resourceInventory(q);
+ const orphan=resourceRegistry(state).filter(x=>!inventory.some(r=>r.kind===x.kind&&r.name===x.name)||!state.projects.some(p=>resourceMatches(x,p)));
+ for(const x of orphan){
+  const d=el('div',undefined,'read-field');d.append(el('h3','Vínculo requer revisão'),el('p',x.kind+' — '+x.name+' · '+projectId(x.projectId)),button('Remover vínculo antigo',async()=>{if(!confirm('Remover apenas o vínculo registrado?'))return;const next=clone(state);next.resourceBindings=resourceRegistry(next).filter(r=>!(r.kind===x.kind&&r.name===x.name&&r.projectId===x.projectId&&r.projectKey===x.projectKey));await mutate(next)}));out.append(d)
+ }
+ for(const r of inventory){
+  const owners=resourceOwners(state,r.kind,r.name),d=el('details',undefined,'read-field');
+  d.append(el('summary',(r.kind==='worker'?'Worker':'D1')+' — '+r.name+' · '+(owners.length>1?'Compartilhado':owners.length===1?owners[0].name:'Sem vínculo')));
+  for(const p of owners)d.append(el('p',projectId(p.id)+' — '+p.name),button('Desvincular '+projectId(p.id),async()=>{if(confirm('Remover apenas este vínculo, sem alterar o Cloudflare?'))await resourceChange(r.kind,r.name,p,true)}));
+  const options=state.projects.filter(p=>!owners.some(x=>x.id===p.id));
+  if(options.length){const select=accountSelect('Vincular projeto',options.map(p=>[String(p.id),projectId(p.id)+' — '+p.name]));d.append(select.wrap,button('Confirmar vínculo',async()=>{const p=options.find(x=>x.id===Number(select.input.value));if(p&&confirm('Registrar este vínculo localmente? Nenhum serviço externo será alterado.'))await resourceChange(r.kind,r.name,p)}))}
+  out.append(d)
+ }
+ out.append(el('h2','Consumo exclusivo atribuído'));
+ for(const p of state.projects){
+  const t=resourceTotals(state,q,p),d=el('div',undefined,'read-field');d.append(el('h3',projectId(p.id)+' — '+p.name));
+  if(!t.exclusive&&!t.shared)d.append(el('p','Sem recursos confirmados.','muted'));
+  else{d.append(el('p',t.exclusive+' exclusivo(s) · '+t.shared+' compartilhado(s)'));if(t.exclusive)d.append(el('p','Requisições observadas: '+t.requests.toLocaleString('pt-BR')+' · D1 exclusivo: '+quotaBytes(t.bytes)));if(t.unknown)d.append(el('p',t.unknown+' Worker(s) sem medição. Total parcial.','warn'))}
+  out.append(d)
+ }
+}
+
 for(const e of ['pointerdown','keydown'])document.addEventListener(e,resetLock,{passive:true});
 let swRegistration=null;
-$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 07. Se houver nova versão, o aplicativo avisará.')});
+$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 08. Se houver nova versão, o aplicativo avisará.')});
 (async()=>{try{
  if(!crypto.subtle||!window.indexedDB)throw Error('Abra por HTTPS ou localhost em navegador compatível.');
  db=await dbOpen();record=await dbGet('record');folder=await dbGet('folder');authUI();
