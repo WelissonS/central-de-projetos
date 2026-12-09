@@ -49,8 +49,17 @@ function replaceRecord(expected,next){return new Promise((res,rej)=>{const t=db.
 async function derive(password,salt){const base=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt:unb64(salt),iterations:600000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
 async function seal(data,k,salt){const iv=crypto.getRandomValues(new Uint8Array(12));return {format:'central-projetos',schema:SCHEMA,kdf:'PBKDF2-SHA256-600000',cipher:'AES-256-GCM',salt,iv:b64(iv),data:b64(await crypto.subtle.encrypt({name:'AES-GCM',iv},k,enc.encode(JSON.stringify(data))))}}
 function validateEnvelope(e){if(!e||e.format!=='central-projetos'||e.schema!==1||e.kdf!=='PBKDF2-SHA256-600000'||e.cipher!=='AES-256-GCM'||typeof e.data!=='string'||typeof e.salt!=='string'||typeof e.iv!=='string'||unb64(e.salt).length!==16||unb64(e.iv).length!==12)throw Error('Backup incompatível ou inválido.');return e}
-async function unseal(e,k){validateEnvelope(e);let x;try{x=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(e.iv)},k,unb64(e.data))))}catch{throw Error('Senha incorreta ou arquivo adulterado.')}if(!x||x.schema!==1||!Array.isArray(x.projects)||!Number.isSafeInteger(x.revision)||!Number.isSafeInteger(x.nextId)||!x.projects.every(p=>Number.isSafeInteger(p.id)&&Array.isArray(p.history)&&Array.isArray(p.attachments)&&Array.isArray(p.custom)&&Array.isArray(p.secrets)))throw Error('Estrutura do arquivo inválida.');accountRegistry(x);quotaSnapshot(x.cloudflareQuota);resourceRegistry(x);githubDiscovery(x.githubDiscovery);quotaPolicy(x);return x}
-async function persist(next){normalizeState(next);accountRegistry(next);quotaSnapshot(next.cloudflareQuota);resourceRegistry(next);githubDiscovery(next.githubDiscovery);quotaPolicy(next);const envelope=await seal(next,key,record.envelope.salt);const r={envelope,confirmed:null,confirmedAt:null};await replaceRecord(record,r);record=r;state=next}
+
+function validStateProjectIds(s){
+ if(!Array.isArray(s.projects)||!Number.isSafeInteger(s.nextId)||s.nextId<1||!Number.isSafeInteger(s.revision)||s.revision<1)throw Error('Identificadores ou revisão inválidos.');
+ const ids=new Set();
+ for(const p of s.projects){if(!p||!Number.isSafeInteger(p.id)||p.id<0||ids.has(p.id))throw Error('Identificador de projeto inválido ou duplicado.');ids.add(p.id)}
+ if(s.nextId<=Math.max(-1,...ids)&&!(s.projects.length===1&&s.projects[0].id===1&&s.projects[0].name==='Central de Projetos'&&s.nextId===2))throw Error('Próximo identificador inválido.');
+ return s
+}
+
+async function unseal(e,k){validateEnvelope(e);let x;try{x=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(e.iv)},k,unb64(e.data))))}catch{throw Error('Senha incorreta ou arquivo adulterado.')}if(!x||x.schema!==1||!Array.isArray(x.projects)||!Number.isSafeInteger(x.revision)||!Number.isSafeInteger(x.nextId)||!x.projects.every(p=>Number.isSafeInteger(p.id)&&Array.isArray(p.history)&&Array.isArray(p.attachments)&&Array.isArray(p.custom)&&Array.isArray(p.secrets)))throw Error('Estrutura do arquivo inválida.');validStateProjectIds(x);accountRegistry(x);quotaSnapshot(x.cloudflareQuota);resourceRegistry(x);githubDiscovery(x.githubDiscovery);quotaPolicy(x);return x}
+async function persist(next){normalizeState(next);validStateProjectIds(next);accountRegistry(next);quotaSnapshot(next.cloudflareQuota);resourceRegistry(next);githubDiscovery(next.githubDiscovery);quotaPolicy(next);const envelope=await seal(next,key,record.envelope.salt);const r={envelope,confirmed:null,confirmedAt:null};await replaceRecord(record,r);record=r;state=next}
 async function mutate(next){next.revision=state.revision+1;next.updated=now();next.appVersion=VERSION;await persist(next);await gateOrDash(true)}
 function dirty(){return record?.confirmed!==state?.revision||state?.appVersion!==VERSION}
 // A confirmação de uma revisão é independente da permissão temporária da pasta.
@@ -1055,7 +1064,7 @@ function renderQuotaPolicy(out,q){
 
 for(const e of ['pointerdown','keydown'])document.addEventListener(e,resetLock,{passive:true});
 let swRegistration=null;
-$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 12. Se houver nova versão, o aplicativo avisará.')});
+$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 13. Se houver nova versão, o aplicativo avisará.')});
 (async()=>{try{
  if(!crypto.subtle||!window.indexedDB)throw Error('Abra por HTTPS ou localhost em navegador compatível.');
  db=await dbOpen();record=await dbGet('record');folder=await dbGet('folder');authUI();
