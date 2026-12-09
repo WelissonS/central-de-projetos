@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.3.1', SCHEMA=1, $=id=>document.getElementById(id), enc=new TextEncoder(), dec=new TextDecoder();
+const VERSION='1.4.0', SCHEMA=1, $=id=>document.getElementById(id), enc=new TextEncoder(), dec=new TextDecoder();
 const sections=['auth','gate','dashboard','project-view','editor','import-panel','storage-panel','recovery-panel','sync-panel']; const statuses=['Em andamento','Em pausa','Planejado','Finalizado','Arquivado'];
 const defs=[['name','Nome do projeto'],['type','Tipo (HTML, site, add-on, radar...)'],['status','Status','select'],['version','Versão atual'],['created','Data de início','date'],['services','Serviços utilizados'],['repo','Repositório GitHub'],['site','URL publicada'],['account','Conta utilizada (sem senha)'],['limits','Limitações / plano','area'],['description','Objetivo do projeto','area'],['done','O que já foi feito','area'],['current','Onde paramos','area'],['next','Próximas etapas / pendências','area'],['notes','Observações técnicas / links adicionais','area']];
 let db, record, key, state, folder, draft, pendingFileMode, busy=false, lockTimer, editingIndex=-1;
@@ -61,7 +61,7 @@ async function revalidateOrSave(ask=false){
 async function gateOrDash(auto=false){
  if(!key)return;
  if(state.appVersion!==VERSION||!state.vaultId){const next=clone(state);normalizeState(next);const central=next.projects.find(p=>p.id===0);if(central){central.version=VERSION;
- if(central.current==='Versão 1.3.0: caixa de entrada privada, sincronização de relatórios e observações de monitoramento. Ativação local necessária.')central.current='Versão 1.3.1: monitoramento com datas locais, identificadores compactos e observações pendentes sem bloquear por falta de permissão.';
+ if(/^Versão 1\.3\.[01]:/.test(central.current))central.current='Versão 1.4.0: observações separadas por recurso, com preservação do histórico existente. Motor independente em preparação.';
  if(central.current==='Versão 1.2.1: acesso confiável opcional, revisão de importações, segurança de credenciais e melhorias de interface.')central.current='Versão 1.3.0: caixa de entrada privada, sincronização de relatórios e observações de monitoramento. Ativação local necessária.';
  if(central.current==='Versão 1.2.0: cartões compactos, ficha de leitura em abas, histórico recolhido e navegação interna.')central.current='Versão 1.2.1: acesso confiável opcional, revisão de importações, segurança de credenciais e melhorias de interface.';
  if(central.current==='Versão 1.1.0: estrutura local de pastas, histórico, backups e orçamento. Publicação ainda não confirmada.')central.current='Versão 1.2.0: cartões compactos, ficha de leitura em abas, histórico recolhido e navegação interna.';
@@ -355,32 +355,60 @@ async function syncWrite(c){await dbPut('sync-local-v1',await seal(c,key,record.
 async function syncCode(c){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(c.token))),x=>x.toString(16).padStart(2,'0')).join('')}
 function syncHistoryHas(raw){return state.projects.some(p=>p.history.some(h=>h.note?.startsWith('Relatório importado:')&&h.note.slice('Relatório importado:'.length).trim()===raw.trim()))}
 function monitorDate(value){const s=String(value||'');const iso=/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(s)?s.replace(' ','T')+'Z':s;const d=new Date(iso);return Number.isFinite(d.getTime())?d.toLocaleString('pt-BR'):s}
-function monitorKey(p,source){return p.id+'|'+normIdentity(p.repo)+'|'+source}
+const monitorPrefix=scope=>'Monitoramento — '+scope+' / ';
+const monitorResourceField={Cloudflare:'worker',Render:'service'};
+function monitorResourceValid(s){return typeof s==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(s)}
+function monitorKey(p,scope){return p.id+'|'+normIdentity(p.repo)+'|'+scope}
+function monitorScope(p,x){
+ const field=monitorResourceField[x.source];
+ if(!field)return x.resource===undefined?x.source:null;
+ const fromFacts=Object.prototype.hasOwnProperty.call(x.facts,field)?x.facts[field]:undefined;
+ const r=x.resource===undefined?fromFacts:x.resource;
+ if(r!==undefined&&!monitorResourceValid(r))return null;
+ if(fromFacts!==undefined&&fromFacts!==r)return null;
+ const legacy=p.custom.find(c=>c.name===monitorPrefix(x.source)+MONITOR_FIELDS[x.source][field]);
+ if(r===undefined)return legacy||p.custom.some(c=>c.name.startsWith('Monitoramento — '+x.source+' · '))?null:x.source;
+ const scoped=x.source+' · '+r;
+ if(p.custom.some(c=>c.name.startsWith(monitorPrefix(scoped))))return scoped;
+ if(legacy?.value===r)return x.source;
+ return scoped
+}
+function monitorGroups(p){
+ const groups=new Map();
+ for(const c of p.custom){
+  if(!c.name.startsWith('Monitoramento — '))continue;
+  const idx=c.name.indexOf(' / ');if(idx<0)continue;
+  const scope=c.name.slice('Monitoramento — '.length,idx),parts=scope.split(' · '),source=parts[0];
+  if(!Object.prototype.hasOwnProperty.call(MONITOR_FIELDS,source)||parts.length>2||(parts.length===2&&(!monitorResourceField[source]||!monitorResourceValid(parts[1]))))continue;
+  if(!groups.has(scope))groups.set(scope,{scope,source,list:[]});
+  groups.get(scope).list.push(c)
+ }
+ return [...groups.values()].sort((a,b)=>Object.keys(MONITOR_FIELDS).indexOf(a.source)-Object.keys(MONITOR_FIELDS).indexOf(b.source)||a.scope.localeCompare(b.scope))
+}
 function monitorLatest(a,b){return (Date.parse(a)||0)>=(Date.parse(b)||0)?a:b}
 function monitorMatch(x,projects=state.projects){return projects.filter(p=>p.repo&&typeof x.repo==='string'&&normIdentity(p.repo)===normIdentity(x.repo))}
 function monitorPlan(x,projects){
  if(!x||typeof x!=='object'||!Object.prototype.hasOwnProperty.call(MONITOR_FIELDS,x.source)||typeof x.repo!=='string'||!x.facts||typeof x.facts!=='object'||!Number.isFinite(Date.parse(x.checked_at)))return null;
  const found=monitorMatch(x,projects);if(found.length!==1)return null;
- const p=found[0], fields=MONITOR_FIELDS[x.source],changes=[];let valid=0;
+ const p=found[0], scope=monitorScope(p,x), fields=MONITOR_FIELDS[x.source],changes=[];if(!scope)return null;let valid=0;
  for(const [k,label] of Object.entries(fields)){
   if(!Object.prototype.hasOwnProperty.call(x.facts,k))continue;
   const val=x.facts[k];if(!['string','number','boolean'].includes(typeof val)||String(val).length>240||!String(val).trim())continue;
-  valid++;const name='Monitoramento — '+x.source+' / '+label,previous=p.custom.find(c=>c.name===name);
+  valid++;const name=monitorPrefix(scope)+label,previous=p.custom.find(c=>c.name===name);
   if(previous?.value!==String(val))changes.push({name,value:String(val),previous});
  }
- return valid?{p,changes,source:x.source,checkedAt:x.checked_at}:null
+ return valid?{p,changes,source:x.source,scope,checkedAt:x.checked_at}:null
 }
 function renderMonitoring(out,p){
  out.append(el('p','Observações verificadas de serviços externos. Não alteram automaticamente a versão oficial, o status ou as decisões do projeto.','muted'));
- const fields=p.custom.filter(x=>/^Monitoramento — /.test(x.name));
- if(!fields.length)out.append(el('p','Nenhuma observação recebida.','muted'));
+ const groups=monitorGroups(p);
+ if(!groups.length)out.append(el('p','Nenhuma observação recebida.','muted'));
  const updates=[];
- for(const source of Object.keys(MONITOR_FIELDS)){
-  const list=fields.filter(x=>x.name.startsWith('Monitoramento — '+source+' / '));if(!list.length)continue;
+ for(const {source,scope,list} of groups){
   const changed=list.find(x=>x.name.endsWith(' / Observação em'))?.value;
-  const section=el('section',undefined,'monitor-section');section.append(el('h2',source));
+  const section=el('section',undefined,'monitor-section');const resource=monitorResourceField[source]&&list.find(x=>x.name===monitorPrefix(scope)+MONITOR_FIELDS[source][monitorResourceField[source]])?.value;section.append(el('h2',scope===source&&resource?source+' · '+resource:scope));
   const stamp=el('div',undefined,'monitor-stamp');section.append(stamp);
-  const showStamp=c=>{stamp.replaceChildren();const checked=monitorLatest(c?.checks?.[monitorKey(p,source)],changed);readField(stamp,'Última verificação recebida',checked?monitorDate(checked):'Não informada');readField(stamp,'Última alteração registrada',changed?monitorDate(changed):'Não informada')};
+  const showStamp=c=>{stamp.replaceChildren();const checked=monitorLatest(c?.checks?.[monitorKey(p,scope)],changed);readField(stamp,'Última verificação recebida',checked?monitorDate(checked):'Não informada');readField(stamp,'Última alteração registrada',changed?monitorDate(changed):'Não informada')};
   showStamp(syncConfig);updates.push(showStamp);
   const grid=el('div',undefined,'read-grid');
   for(const x of list){const label=x.name.split(' / ').slice(1).join(' / ');if(label==='Observação em')continue;
@@ -410,17 +438,17 @@ async function syncPull(manual=false){
   if(m.kind==='report'){if(syncHistoryHas(m.payload)){consumed.push(m.id);continue}break}
   let x;try{x=JSON.parse(m.payload)}catch{break}
   const plan=monitorPlan(x,next.projects);if(!plan)break;
-  const {p,changes,source,checkedAt}=plan;
-  const marker='Monitoramento — '+source+' / Observação em';
+  const {p,changes,source,scope,checkedAt}=plan;
+  const marker=monitorPrefix(scope)+'Observação em';
   const prior=p.custom.find(z=>z.name===marker);
-  const ck=monitorKey(p,source),latest=monitorLatest(checks[ck],prior?.value);
+  const ck=monitorKey(p,scope),latest=monitorLatest(checks[ck],prior?.value);
   if(latest&&Date.parse(latest)>Date.parse(checkedAt)){consumed.push(m.id);continue}
   checks[ck]=monitorLatest(latest,checkedAt);
   if(changes.length){
    for(const change of changes){if(change.previous)change.previous.value=change.value;else p.custom.push({name:change.name,value:change.value})}
    if(prior)prior.value=checkedAt;else p.custom.push({name:marker,value:checkedAt});
-   p.history.push({at:now(),note:'Monitoramento '+source+' — '+changes.map(z=>z.name.split(' / ')[1]+': '+z.value).join('; ')+' · consulta '+checkedAt});
-   applied.push(p.name+' / '+source)
+   p.history.push({at:now(),note:'Monitoramento '+scope+' — '+changes.map(z=>z.name.split(' / ')[1]+': '+z.value).join('; ')+' · consulta '+checkedAt});
+   applied.push(p.name+' / '+scope)
   }
   consumed.push(m.id)
  }
@@ -482,7 +510,7 @@ $('template').onclick=()=>run(async()=>{
 });
 for(const e of ['pointerdown','keydown'])document.addEventListener(e,resetLock,{passive:true});
 let swRegistration=null;
-$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 03. Se houver nova versão, o aplicativo avisará.')});
+$('update-check').onclick=()=>run(async()=>{if(!swRegistration)throw Error('Atualização indisponível neste navegador.');await swRegistration.update();msg(swRegistration.installing||swRegistration.waiting?'Nova compilação detectada. Reabra após a ativação.':'Verificação solicitada. Versão instalada: '+VERSION+' · build 01. Se houver nova versão, o aplicativo avisará.')});
 (async()=>{try{
  if(!crypto.subtle||!window.indexedDB)throw Error('Abra por HTTPS ou localhost em navegador compatível.');
  db=await dbOpen();record=await dbGet('record');folder=await dbGet('folder');authUI();
