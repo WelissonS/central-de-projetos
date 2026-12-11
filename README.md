@@ -42,3 +42,7 @@ AES-256-GCM com IV aleatório, PBKDF2-SHA256 (600.000 iterações, salt aleatór
 
 ## Próximas versões
 1.2.0: conexões de leitura GitHub/Render/Cloudflare, avaliação de permissões, monitoramento e divergências. 1.3.0: análise semântica e recomendações. Não foram habilitadas integrações externas nesta versão.
+
+
+## Planejamento mestre (ramificação experimental)
+A evolução da Central, incluindo gestão de plataformas, cofre global, controle financeiro e Biblioteca de Infraestrutura Reutilizável, está documentada em [Planejamento mestre](docs/PLANEJAMENTO-MESTRE.md). Trata-se de arquitetura proposta, não de funcionalidades já implantadas.
