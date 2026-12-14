@@ -18,3 +18,6 @@ CI 49419967034 avançou pelo SDK e download/verificação do Gradle, mas falhou 
 
 ## Testes do código e roteiro de aparelho
 A suíte experimental passa a verificar os limites declarados no manifesto e código WebView, CSP/arquivos locais, executar o diagnóstico criptográfico real em Node e conferir que falhas simuladas do IndexedDB/contexto seguro não são apresentadas como sucesso. Trata-se de testes de fonte e WebCrypto, não instrumentação Android. O roteiro [TESTE-ANDROID-LAB.md](TESTE-ANDROID-LAB.md) define instalação isolada, persistência, modo avião e rotação após compilação e assinatura verificadas. Não importar dados reais nem remover a PWA.
+
+## Terceiro resultado do laboratório
+CI 49420727130 falhou novamente antes da compilação, por HTTP 429 do Maven Central; o Gradle 8.13 foi baixado e o SHA-256 conferiu. Não disparar novas tentativas repetidas enquanto o bloqueio persistir. CI 49421088209 aprovada, incluindo oito testes de fonte/criptografia do laboratório. Avançar em tarefas independentes (CP-Integration sintético) sem alterar o laboratório. APK e assinatura ainda indisponíveis.

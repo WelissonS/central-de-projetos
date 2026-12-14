@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "kind": "cp-metrics",
+  "projectId": "example-project",
+  "snapshotId": "example-unique-id",
+  "app": {
+    "packageId": "com.example.project",
+    "versionName": "1.0.0",
+    "versionCode": 1
+  },
+  "deviceId": "example-installation-id",
+  "observedAt": "2026-12-14T20:00:00Z",
+  "metrics": [
+    {
+      "metric": "ai.requests",
+      "provider": "example-provider",
+      "model": "example-model",
+      "accountRef": "example-account-alias",
+      "keyRef": "example-key-alias",
+      "scope": "project",
+      "unit": "requests",
+      "aggregation": "interval_total",
+      "from": "2026-12-14T00:00:00Z",
+      "to": "2026-12-14T20:00:00Z",
+      "value": 42,
+      "evidence": "observed",
+      "coverage": "partial",
+      "source": "app-meter"
+    },
+    {
+      "metric": "android.storage.data",
+      "scope": "device",
+      "unit": "bytes",
+      "aggregation": "gauge",
+      "value": null,
+      "evidence": "unknown",
+      "source": "android-storage"
+    }
+  ]
+}
