@@ -27,7 +27,7 @@ function utc(s){
 }
 function metric(m,ctx,observed){
  object(m,['metric','scope','unit','aggregation','value','evidence','source'],['coverage','from','to','provider','model','accountRef','keyRef']);
- requireOk(Object.hasOwn(specs,m.metric),'métrica ainda não suportada');
+ requireOk(typeof m.metric==='string'&&Object.hasOwn(specs,m.metric),'métrica ainda não suportada');
  const [unit,agg,scopes]=specs[m.metric];
  requireOk(m.unit===unit&&m.aggregation===agg&&scopes.includes(m.scope),'unidade, janela ou escopo incompatível');
  requireOk(['observed','estimated','reference','unknown'].includes(m.evidence),'evidência inválida');
@@ -63,18 +63,35 @@ export function readSnapshot(bytes,ctx,nowMs){
  requireOk(Number.isSafeInteger(s.app.versionCode)&&s.app.versionCode>=1,'versão inválida');
  const time=utc(s.observedAt);requireOk(time<=nowMs+5*60*1000,'observação futura');
  requireOk(Array.isArray(s.metrics)&&s.metrics.length>0&&s.metrics.length<=MAX_METRICS,'quantidade de métricas inválida');
- const seen=new Set();
- for(const m of s.metrics){metric(m,ctx,time);const k=canonical([seriesKey(s,m),m.from??null,m.to??null]);requireOk(!seen.has(k),'métrica repetida');seen.add(k)}
+ const seen=new Set(), intervals=new Map();
+ for(const m of s.metrics){
+  metric(m,ctx,time);const series=seriesKey(s,m),isInterval=m.aggregation==='interval_total';
+  const from=isInterval?utc(m.from):null,to=isInterval?utc(m.to):null;
+  const k=canonical([series,from,to]);requireOk(!seen.has(k),'métrica repetida');seen.add(k);
+  if(isInterval){
+   const prev=intervals.get(series)||[];
+   requireOk(!prev.some(([a,b])=>from<b&&a<to),'intervalos sobrepostos no snapshot');
+   prev.push([from,to]);intervals.set(series,prev);
+  }
+ }
  return {snapshot:s,stale:nowMs-time>24*60*60*1000,canonical:canonical(s)};
 }
 export function previewSnapshot(bytes,ctx,nowMs,priorBytes=[]){
  // Historical bytes must already belong to this approved source. Revalidate;
  // caller is responsible for retrieving history and performing an atomic commit.
  requireOk(Array.isArray(priorBytes)&&priorBytes.length<=100,'histórico de prévia excedido');
- const cur=readSnapshot(bytes,ctx,nowMs),s=cur.snapshot,overlaps=[];
+ requireOk(priorBytes.every(b=>b instanceof Uint8Array)&&priorBytes.reduce((sum,b)=>sum+b.byteLength,0)<=4*1024*1024,'volume de histórico excedido');
+ const cur=readSnapshot(bytes,ctx,nowMs),s=cur.snapshot,overlaps=[],history=new Map();
+ let duplicate=false,conflict=false;
  for(const oldBytes of priorBytes){
-  const old=readSnapshot(oldBytes,ctx,nowMs);
-  if(old.snapshot.snapshotId===s.snapshotId)return {status:old.canonical===cur.canonical?'duplicate':'conflict',stale:cur.stale};
+  const old=readSnapshot(oldBytes,ctx,nowMs),id=old.snapshot.snapshotId;
+  if(id===s.snapshotId){if(old.canonical===cur.canonical)duplicate=true;else conflict=true;}
+  if(history.has(id)&&history.get(id).canonical!==old.canonical)conflict=true;
+  history.set(id,old);
+ }
+ if(conflict)return {status:'conflict',stale:cur.stale};
+ if(duplicate)return {status:'duplicate',stale:cur.stale};
+ for(const old of history.values()){
   for(const m of s.metrics)for(const n of old.snapshot.metrics){
    if(m.aggregation==='interval_total'&&seriesKey(s,m)===seriesKey(old.snapshot,n)&&utc(m.from)<utc(n.to)&&utc(n.from)<utc(m.to))overlaps.push(m.metric);
   }

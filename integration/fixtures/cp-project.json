@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "projectId": "example-project",
+  "name": "Projeto fictício",
+  "packageId": "com.example.project",
+  "version": {
+    "versionName": "1.1.0",
+    "versionCode": 2
+  },
+  "purpose": "Exemplo sintético de integração.",
+  "repository": {
+    "fullName": "example/project",
+    "commit": "0123456789abcdef0123456789abcdef01234567"
+  },
+  "capabilities": [
+    {
+      "id": "local-storage",
+      "status": "tested"
+    },
+    {
+      "id": "ai-assistance",
+      "status": "planned"
+    }
+  ],
+  "formats": [
+    "json"
+  ],
+  "architectures": [
+    "android"
+  ],
+  "dependencies": [
+    {
+      "id": "example-library",
+      "version": "1.0.0"
+    }
+  ],
+  "configNames": [
+    "EXAMPLE_API_KEY"
+  ],
+  "metricTypes": [
+    "ai.requests",
+    "android.storage.data"
+  ],
+  "references": [
+    "docs/architecture.md"
+  ]
+}

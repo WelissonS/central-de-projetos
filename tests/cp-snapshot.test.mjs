@@ -37,4 +37,17 @@ check('identical duplicate',()=>assert.equal(previewSnapshot(bytes,ctx,time,[byt
 check('reused ID conflict',()=>assert.equal(previewSnapshot(variant(s=>s.metrics[0].value=43),ctx,time,[bytes]).status,'conflict'));
 check('overlap across devices for project scope',()=>assert.equal(previewSnapshot(variant(s=>{s.snapshotId='another';s.deviceId='example-installation-2'}),ctx,time,[bytes]).status,'review-overlap'));
 check('adjacent windows not overlap',()=>assert.equal(previewSnapshot(variant(s=>{s.snapshotId='another';s.metrics[0].from='2026-12-13T00:00:00Z';s.metrics[0].to='2026-12-14T00:00:00Z'}),ctx,time,[bytes]).status,'preview'));
+reject('overlap inside same snapshot',()=>read(variant(s=>s.metrics.push({...s.metrics[0],from:'2026-12-14T10:00:00Z'}))));
+reject('duplicate interval with equivalent UTC spelling',()=>read(variant(s=>s.metrics.push({...s.metrics[0],from:'2026-12-14T00:00:00.000Z'}))));
+check('adjacent intervals inside snapshot accepted',()=>assert.equal(read(variant(s=>s.metrics.push({...s.metrics[0],from:'2026-12-13T00:00:00Z',to:'2026-12-14T00:00:00Z'}))).snapshot.metrics.length,3));
+check('conflict wins over identical history regardless of order',()=>{
+ const altered=variant(s=>s.metrics[0].value=43);
+ for(const h of [[bytes,altered],[altered,bytes]])assert.equal(previewSnapshot(bytes,ctx,time,h).status,'conflict');
+});
+check('conflicting unrelated history blocks preview',()=>{
+ const a=variant(s=>s.snapshotId='old'),b=variant(s=>{s.snapshotId='old';s.metrics[0].value=43});
+ assert.equal(previewSnapshot(bytes,ctx,time,[a,b]).status,'conflict');
+});
+reject('history byte limit',()=>previewSnapshot(bytes,ctx,time,Array.from({length:17},()=>new Uint8Array(256*1024))));
+reject('non-string metric',()=>read(variant(s=>s.metrics[0].metric={})));
 console.log(count+' CP snapshot prototype checks passed');
