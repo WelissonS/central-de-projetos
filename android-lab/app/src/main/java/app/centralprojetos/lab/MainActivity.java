@@ -10,7 +10,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebViewClient;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
-import androidx.webkit.WebViewAssetLoader;
+import java.io.IOException;
 import java.io.ByteArrayInputStream;
 import java.util.Arrays;
 import java.util.List;
@@ -28,6 +28,23 @@ public final class MainActivity extends Activity {
         return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden",
             java.util.Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
     }
+    // Lab-only: fixed mapping, never derive a filesystem path from a URL.
+    // All three files are bundled, no network or dynamic content.
+    private WebResourceResponse bundled(Uri uri) {
+        if (!allowed(uri)) return null;
+        final String name, type;
+        switch (uri.getEncodedPath()) {
+            case "/assets/index.html": name = "index.html"; type = "text/html"; break;
+            case "/assets/lab.js": name = "lab.js"; type = "application/javascript"; break;
+            case "/assets/style.css": name = "style.css"; type = "text/css"; break;
+            default: return null;
+        }
+        try {
+            return new WebResourceResponse(type, "UTF-8", getAssets().open(name));
+        } catch (IOException e) {
+            return null;
+        }
+    }
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         web = new WebView(this);
@@ -42,15 +59,13 @@ public final class MainActivity extends Activity {
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setJavaScriptCanOpenWindowsAutomatically(false);
         s.setSupportMultipleWindows(false);
-        final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
-            .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this)).build();
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return !START.equals(request.getUrl().toString());
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 if (!"GET".equals(request.getMethod()) || !allowed(request.getUrl())) return blocked();
-                WebResourceResponse response = loader.shouldInterceptRequest(request.getUrl());
+                WebResourceResponse response = bundled(request.getUrl());
                 return response == null ? blocked() : response;
             }
         });

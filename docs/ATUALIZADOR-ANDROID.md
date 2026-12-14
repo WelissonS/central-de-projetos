@@ -23,3 +23,6 @@ Referências oficiais verificadas nesta etapa:
 - https://developer.android.com/reference/android/content/pm/PackageInstaller.Session
 - https://developer.android.com/guide/components/activities/secure-bal
 - https://docs.github.com/en/rest/releases/assets
+
+## Validação inicial
+CI 49422721762 concluída com sucesso, incluindo 20 testes sintéticos de assinatura de manifesto, pacote, versão, validade, integridade e rejeição de artefato alterado. Não equivale a assinatura de APK, instalação, atualização ou migração reais. Canal oficial permanece desativado.

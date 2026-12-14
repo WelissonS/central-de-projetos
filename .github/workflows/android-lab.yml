@@ -36,21 +36,12 @@ jobs:
           fi
           test -f "$ANDROID_HOME/platforms/android-36/android.jar"
           test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          tmp="$(mktemp -d)"
-          trap 'rm -rf -- "$tmp"' EXIT
-          curl --proto '=https' --tlsv1.2 --fail --location --max-time 180 -o "$tmp/gradle.zip" https://services.gradle.org/distributions/gradle-8.13-bin.zip
-          echo "20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78  $tmp/gradle.zip" | sha256sum -c -
-          unzip -q "$tmp/gradle.zip" -d "$tmp"
-          "$tmp/gradle-8.13/bin/gradle" -p android-lab --no-daemon --max-workers=1 assembleDebug
-          apk=android-lab/app/build/outputs/apk/debug/app-debug.apk
-          test -s "$apk"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
-          sha256sum "$apk" > android-lab/app/build/outputs/apk/debug/app-debug.apk.sha256
+          bash android-lab/build-sdk-lab.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: central-android-lab-debug
           path: |
-            android-lab/app/build/outputs/apk/debug/app-debug.apk
-            android-lab/app/build/outputs/apk/debug/app-debug.apk.sha256
+            android-lab/build/sdk-lab/app-debug.apk
+            android-lab/build/sdk-lab/app-debug.apk.sha256
           if-no-files-found: error
           retention-days: 1
