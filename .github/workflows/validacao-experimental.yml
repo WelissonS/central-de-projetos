@@ -30,3 +30,10 @@ jobs:
           node tests/quota-policy.test.mjs
           node tests/recovery-guard.test.mjs
           node tests/cloud-package.test.mjs
+      - name: Testar exportação isolada do shell
+        run: |
+          tmp="$(mktemp -d)"
+          trap 'rm -rf -- "$tmp"' EXIT
+          node scripts/exportar-shell.mjs "$tmp/site"
+          test "$(find "$tmp/site" -maxdepth 1 -type f | wc -l)" -eq 10
+          node -e 'const fs=require("fs"),c=require("crypto"),p=process.argv[1],m=JSON.parse(fs.readFileSync(p+"/shell-integridade.json")); for(const x of m.files){const b=fs.readFileSync(p+"/"+x.path); if(b.length!==x.bytes||c.createHash("sha256").update(b).digest("hex")!==x.sha256)throw Error(x.path)}' "$tmp/site"
