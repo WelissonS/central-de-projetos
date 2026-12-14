@@ -218,3 +218,7 @@ Iniciada a preservação da base estável e preparação de shell estático isol
 
 ### 20. Laboratório Android e evolução visual
 Exportador de shell validado no CI experimental. Preparar laboratório Android separado, offline e sintético, para comprovar compatibilidade WebView/criptografia/IndexedDB antes de migrar interface e dados. A decisão de stack final fica condicionada a testes. Registrar revisão visual futura, com foco em navegação e responsividade por causa das novas funções, sem redesenho amplo nesta fase. Ver [ANDROID-LAB.md](ANDROID-LAB.md). Nenhum APK oficial, migração de dados ou alteração de origem autorizados por esta etapa.
+
+
+### 21. Opção visual 01 registrada
+O titular aprovou como opção a proposta escura de painel administrativo com navegação Início, Projetos, Consumo, Biblioteca e Ajustes, adaptada ao celular/tablet. Salvar referência em [design/OPCAO-01.md](design/OPCAO-01.md) e maquete estática [design/opcao-01.html](design/opcao-01.html). Não aplicar agora ao shell atual. Priorizar migração, segurança e funcionamento; revisão estética separada. Laboratório Android teve falha de ambiente identificada no CI; correção registrada em ANDROID-LAB.md, sem declarar APK compilado antes de sucesso.

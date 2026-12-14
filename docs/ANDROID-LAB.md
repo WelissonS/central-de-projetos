@@ -7,3 +7,8 @@ Reaproveitar HTML/CSS/JS e regras criptográficas atuais se os testes confirmare
 
 ## Aparência
 Solicitação registrada: avaliar modernização do HTML após definir as funções. Preservar identidade visual escura e interface atual por enquanto; não misturar redesenho amplo com migração e recuperação. Ajustes indispensáveis de responsividade/legibilidade e navegação nativa podem ocorrer no laboratório. Próxima revisão: painel inicial resumido, navegação por seções Projetos/Infraestrutura/Consumo/Biblioteca/Configurações, ficha por projeto, layout adaptativo tablet/celular, estados de carregamento/erro/desconhecido, acessibilidade e cofre com desbloqueio. Proposta visual separada, sem alterar IDs, lógica ou contrato até testes. Não impor tema novo ou reescrever HTML antes da validação.
+
+## Registro de correção da compilação — 14/12/2026
+CI 49419552244 falhou antes de compilar: sdkmanager não localizado no PATH do runner ubuntu-latest (Ubuntu 26.04). Fixar ubuntu-24.04 e verificar SDK/build-tools preinstalados; se faltarem, localizar sdkmanager por caminho explícito. SHA-256 oficial do Gradle 8.13 confirmado. Manter proteção de integridade e verificação da assinatura. A validação experimental 49419552231 passou. Novo build ainda precisa ser confirmado.
+
+Opção visual 01 aprovada como referência: [especificação](design/OPCAO-01.md) e [maquete estática](design/opcao-01.html). Preservar HTML atual; aplicar futuramente após compatibilidade e testes.
