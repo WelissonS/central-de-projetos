@@ -13,3 +13,6 @@ Status: opção aprovada pelo titular para referência futura (não layout defin
 
 ## Entregável de referência
 `opcao-01.html` nesta pasta é uma maquete estática responsiva; não é aplicação, não contém navegação funcional, dados reais, autenticação, scripts, integrações ou persistência. Não incluir na exportação do shell de produção. Validar em celular/tablet e com o titular antes da implementação.
+
+## Tela Atualizações
+Em Ajustes > Atualizações: status da consulta, versão instalada/disponível, data, tamanho, novidades, baixar com progresso/cancelar/repetir, verificação e instalar; exibir confirmação do sistema quando necessária. Aviso discreto no início. Estados offline, sem novidade, incompatível, download/validação falhos e instalação concluída; retorno automático quando permitido, fallback Abrir. Não bloquear uso normal nem contornar autorização do Android. Ver ../ATUALIZADOR-ANDROID.md. Protótipo visual, não implementação da tela.

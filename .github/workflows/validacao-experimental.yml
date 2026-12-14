@@ -35,6 +35,7 @@ jobs:
           node tests/android-lab.test.mjs
           node tests/cp-snapshot.test.mjs
           node tests/cp-manifest.test.mjs
+          node tests/update-policy.test.mjs
       - name: Testar exportação isolada do shell
         run: |
           tmp="$(mktemp -d)"

@@ -222,3 +222,7 @@ Exportador de shell validado no CI experimental. Preparar laboratório Android s
 
 ### 21. Opção visual 01 registrada
 O titular aprovou como opção a proposta escura de painel administrativo com navegação Início, Projetos, Consumo, Biblioteca e Ajustes, adaptada ao celular/tablet. Salvar referência em [design/OPCAO-01.md](design/OPCAO-01.md) e maquete estática [design/opcao-01.html](design/opcao-01.html). Não aplicar agora ao shell atual. Priorizar migração, segurança e funcionamento; revisão estética separada. Laboratório Android teve falha de ambiente identificada no CI; correção registrada em ANDROID-LAB.md, sem declarar APK compilado antes de sucesso.
+
+
+### 22. Atualização interna do APK
+Requisito do titular: detectar releases oficiais, abrir Ajustes > Atualizações, mostrar novidades/versão/tamanho, baixar, verificar e solicitar instalação no próprio app sem abrir GitHub ou navegador; retornar ao app após instalação quando permitido, preservando dados e autenticação. Respeitar confirmação e restrições Android; fallback Abrir/ícone/notificação. Implementar antes do primeiro APK funcional distribuído, sem alterar laboratório offline. Ver [ATUALIZADOR-ANDROID.md](ATUALIZADOR-ANDROID.md). Canal oficial desligado até assinatura, backup, migração, publicação e testes reais. Protótipo de validação de manifesto/artefato sintético sem rede ou instalação. R$ 0 de novas despesas; não atualizar outros aplicativos.

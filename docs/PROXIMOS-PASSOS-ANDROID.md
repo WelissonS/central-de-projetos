@@ -6,6 +6,7 @@ Data: 2026-12-14. Planejamento aprovado para desenvolvimento paralelo, sem alter
 - Inspecionar a estrutura PWA atual e identificar interface e regras reaproveitáveis. Comparar Kotlin/Android nativo e reaproveitamento da interface com ponte nativa (ex.: Capacitor), verificar toolchain, build, segurança da ponte, disponibilidade e custo. Não escolher stack sem análise.
 - Definir identificador de pacote, versionamento, assinatura e estratégia de migração sem sobrescrever dados locais da PWA. Não inventar identificadores já existentes. Primeiro APK isolado, sem chaves reais, serviço pago ou dependência de outro aplicativo.
 - Critério: build instalável verificado, interface e armazenamento local sintético; nenhuma perda de dados nem alteração da versão estável.
+- Incluir fundação do atualizador interno antes da primeira distribuição funcional, sem depender de navegador para download/instalação, com canal oficial desligado até testes. Ver ATUALIZADOR-ANDROID.md. Laboratório offline permanece separado.
 
 ## Etapa B — Núcleo Android e contrato de integração
 - Preparar banco/índice local (SQLite/Room ou alternativa compatível), fontes por conta e projeto, armazenamento por dispositivo, referências de credenciais e perfil tecnológico.
