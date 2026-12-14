@@ -12,12 +12,13 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import androidx.webkit.WebViewAssetLoader;
 import java.io.ByteArrayInputStream;
-import java.util.Set;
+import java.util.Arrays;
+import java.util.List;
 
 public final class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START = "https://" + HOST + "/assets/index.html";
-    private static final Set<String> PATHS = Set.of("/assets/index.html", "/assets/lab.js", "/assets/style.css");
+    private static final List<String> PATHS = Arrays.asList("/assets/index.html", "/assets/lab.js", "/assets/style.css");
     private WebView web;
     private static boolean allowed(Uri uri) {
         return "https".equals(uri.getScheme()) && HOST.equals(uri.getEncodedAuthority())
@@ -54,6 +55,11 @@ public final class MainActivity extends Activity {
             }
         });
         FrameLayout layout = new FrameLayout(this);
+        layout.setOnApplyWindowInsetsListener((v, insets) -> {
+            v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+            return insets.consumeSystemWindowInsets();
+        });
         layout.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(layout);
         web.loadUrl(START);
