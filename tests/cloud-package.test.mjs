@@ -51,3 +51,48 @@ const wrongSalt={...envelope,salt:f.b64(new Uint8Array(16))};
 const wrongInner=await f.cloudPack(await f.zipBlob([{...entry,file:new Blob([JSON.stringify(wrongSalt)])},individual]),key,salt);
 await assert.rejects(f.cloudPackCheck(wrongInner,key,salt));
 console.log('14 package checks passed with real WebCrypto.');
+
+/* Compatibility test: use the original committed stable implementation,
+   not a reimplementation of its crypto/ZIP format. Synthetic data only. */
+const {execFileSync}=await import('node:child_process');
+const {fileURLToPath}=await import('node:url');
+const legacyStableCommit='9c073e0d31856c152036ecdac62a1708f5913a99';
+const readLegacy=path=>execFileSync('git',['show',legacyStableCommit+':'+path],{cwd:fileURLToPath(new URL('../',import.meta.url)),encoding:'utf8',maxBuffer:4*1024*1024});
+const legacyApp=readLegacy('app.js'),legacyStorage=readLegacy('storage.js');
+const legacy=new Function([
+ 'const SCHEMA=1,enc=new TextEncoder(),dec=new TextDecoder();',
+ part(legacyApp,'const b64=','function el('),
+ part(legacyApp,'async function derive(','async function persist('),
+ part(legacyStorage,'const ROOT_MARK=','const asBytes='),
+ part(legacyStorage,'const crcTable=','async function saveFolderCore('),
+ 'return {derive,seal,unseal,zipBlob,zipRead,STATE_ENTRY};'
+].join('\n'))();
+const oldState={
+ schema:1,revision:9,nextId:2,vaultId:'synthetic-legacy-vault',budgetGB:10,
+ appVersion:'1.3.1',updated:'2026-12-01T00:00:00.000Z',
+ projects:[
+ {...project,version:'1.3.1',history:[{at:'2026-12-01T00:00:00.000Z',note:'synthetic stable history'}]},
+ {id:1,name:'Projeto fictício',folderName:'01 - Projeto fictício',version:'0.1.0',custom:[{name:'Teste',value:'sem dados reais'}],secrets:[],attachments:[],history:[]}
+ ]
+};
+const oldSalt=f.b64(crypto.getRandomValues(new Uint8Array(16)));
+const oldKey=await legacy.derive(pass,oldSalt);
+const oldEnvelope=await legacy.seal(oldState,oldKey,oldSalt);
+const legacyManual={path:'01 - Projeto fictício/Referência.txt',file:new Blob(['synthetic legacy manual file'])};
+const oldZip=await legacy.zipBlob([{path:legacy.STATE_ENTRY,file:new Blob([JSON.stringify(oldEnvelope)])},legacyManual]);
+const legacyEntries=await f.zipRead(oldZip,true);
+const readEnvelope=JSON.parse(await legacyEntries.get(f.STATE_ENTRY).file.text());
+const newKey=await f.derive(pass,readEnvelope.salt);
+assert.deepEqual(await f.unseal(readEnvelope,newKey),oldState,'stable encrypted data, IDs, history, custom fields and version survive');
+assert.equal(await legacyEntries.get(legacyManual.path).file.text(),'synthetic legacy manual file');
+await assert.rejects(f.unseal(readEnvelope,await f.derive('wrong-password',oldSalt)));
+const badLegacyZip=new Uint8Array(await oldZip.arrayBuffer());
+// First file data begins after the local header and its UTF-8 entry name.
+badLegacyZip[30+new TextEncoder().encode(legacy.STATE_ENTRY).length]^=1;
+await assert.rejects(f.zipRead(new Blob([badLegacyZip]),true));
+const newEnvelope=await f.seal(oldState,newKey,oldSalt);
+assert.deepEqual(await f.unseal(newEnvelope,newKey),oldState);
+assert.deepEqual(await legacy.unseal(newEnvelope,oldKey),oldState,'same schema only; not a general downgrade guarantee');
+const newZip=await f.zipBlob([{path:f.STATE_ENTRY,file:new Blob([JSON.stringify(newEnvelope)])},legacyManual]);
+assert.equal(await (await legacy.zipRead(newZip,true)).get(legacyManual.path).file.text(),'synthetic legacy manual file');
+console.log('7 stable/experimental compatibility checks passed with original stable crypto and ZIP code.');

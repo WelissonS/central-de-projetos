@@ -32,3 +32,6 @@ https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Basic_Terminology
 
 ## Atualização
 CI 49418629969 concluída com sucesso para a exportação experimental. Preparar também verificação da base estável preservada no CI; exportação de código não equivale a restauração de dados. Laboratório Android separado documentado em ANDROID-LAB.md. Manter privacidade pública apenas até portões de migração comprovados.
+
+## Verificação de compatibilidade adicional
+A suíte experimental inclui teste de ZIP e envelope produzidos pelo código original da versão estável preservada, com dados sintéticos e WebCrypto real. A nova verificação é necessária, mas não substitui o ensaio de restauração isolado em navegador/dispositivo nem autoriza a privatização. Nenhum dado real utilizado.

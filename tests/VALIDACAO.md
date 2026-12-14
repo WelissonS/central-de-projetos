@@ -27,3 +27,6 @@ Usar uma origem HTTPS de teste ou localhost, perfil separado e dados exclusivame
 ## Critérios de publicação
 
 Testes reais de navegador e recuperação aprovados; revisão de segurança e compatibilidade; backup atual confirmado; plano de reversão revisado. Nenhum cron, credencial ou envio R2 ativado até autorização e validação da infraestrutura. Não enviar mensagens de novos tipos à caixa de entrada usada pela versão 1.3.1.
+
+## Compatibilidade criptográfica com a versão estável
+O teste cloud-package também lê via Git o código original do commit estável 1.3.1 build 03, gera um ZIP fictício com dois projetos, histórico, campo personalizado e arquivo manual, e verifica leitura pela versão experimental, preservação integral do estado, senha errada, corrupção CRC e recriptografia. Requer histórico Git contendo o commit estável. O teste do mesmo schema na direção inversa não comprova downgrade geral. Não testa IndexedDB, migração da interface, seleção de pasta, restauração real ou dados do usuário.
