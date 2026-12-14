@@ -17,3 +17,6 @@ Distinguir preferência explícita, padrão observado, recomendação e requisit
 
 ## Modelo de saída por novo projeto
 Resumo de requisitos; preferências aplicáveis; padrões/módulos com evidência; serviços, contas e recursos propostos; alternativas; divergências justificadas do perfil; custo/franquias e cobertura; plano de teste e implantação separadamente autorizada. Relatório e prompt exportáveis sem credenciais, endereços pessoais ou referências privadas não aprovadas. O perfil é consultável via catálogo privado autorizado; não depende de uma conversa ou conta específica do ChatGPT.
+
+## Fronteira de atuação
+A CENTRAL DE PROJETOS observa e propõe, não controla nem altera aplicativos acompanhados. Desenvolvimento e implantação de adaptações pertencem ao projeto de destino, fora da integração. Distinguir planejamento, código, configuração, compilação/teste, publicação e uso real. Preservar evidências, inclusive experimentos inconclusivos; não tratar compilação como validação em aparelho. Perfis e catálogo não incluem valores de credenciais ou dados pessoais.
