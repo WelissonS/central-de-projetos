@@ -214,3 +214,7 @@ A transferência do Libris é uma fonte complementar de conhecimento e alinhamen
 
 ### 19. Migração segura para repositório privado
 Iniciada a preservação da base estável e preparação de shell estático isolado para hospedagem alternativa e APK. A mudança de visibilidade depende dos portões descritos em [MIGRACAO-PRIVADA.md](MIGRACAO-PRIVADA.md), incluindo backup/restauração, continuidade, CORS, orçamento e permissões. Preservar o site atual até comprovação. Libris segue independente até os dois primeiros APKs funcionais testados; apenas alinhar mudanças incompatíveis do contrato ou segurança antes disso. Nenhum dado privado será publicado.
+
+
+### 20. Laboratório Android e evolução visual
+Exportador de shell validado no CI experimental. Preparar laboratório Android separado, offline e sintético, para comprovar compatibilidade WebView/criptografia/IndexedDB antes de migrar interface e dados. A decisão de stack final fica condicionada a testes. Registrar revisão visual futura, com foco em navegação e responsividade por causa das novas funções, sem redesenho amplo nesta fase. Ver [ANDROID-LAB.md](ANDROID-LAB.md). Nenhum APK oficial, migração de dados ou alteração de origem autorizados por esta etapa.

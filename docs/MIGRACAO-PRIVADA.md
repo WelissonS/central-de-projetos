@@ -29,3 +29,6 @@ Referências:
 https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility
 https://docs.github.com/en/billing/concepts/product-billing/github-actions
 https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Basic_Terminology
+
+## Atualização
+CI 49418629969 concluída com sucesso para a exportação experimental. Preparar também verificação da base estável preservada no CI; exportação de código não equivale a restauração de dados. Laboratório Android separado documentado em ANDROID-LAB.md. Manter privacidade pública apenas até portões de migração comprovados.
