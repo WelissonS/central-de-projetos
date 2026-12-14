@@ -32,8 +32,8 @@ keytool -genkeypair -noprompt -keystore "$tmp/lab-debug.p12" -storetype PKCS12 -
 "$tools/zipalign" -c 4 "$tmp/app-debug.apk"
 "$tools/aapt2" dump badging "$tmp/app-debug.apk" | tee "$tmp/badging.txt"
 grep -F "package: name='app.centralprojetos.lab' versionCode='1' versionName='0.0.1-lab'" "$tmp/badging.txt"
-grep -F "sdkVersion:'26'" "$tmp/badging.txt"
-grep -F "targetSdkVersion:'35'" "$tmp/badging.txt"
+grep -Ex "(minSdkVersion|sdkVersion):'26'" "$tmp/badging.txt"
+grep -Fx "targetSdkVersion:'35'" "$tmp/badging.txt"
 grep -F "launchable-activity: name='app.centralprojetos.lab.MainActivity'" "$tmp/badging.txt"
 "$tools/aapt2" dump permissions "$tmp/app-debug.apk" > "$tmp/permissions.txt"
 if grep -q 'uses-permission' "$tmp/permissions.txt"; then echo 'Unexpected permission'; exit 1; fi
