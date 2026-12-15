@@ -38,6 +38,12 @@ jobs:
           node tests/update-policy.test.mjs
           node tests/sync-policy.test.mjs
           node --experimental-sqlite tests/sqlite-outbox.test.mjs
+      - name: Validar política nativa de identidade (JVM)
+        run: |
+          tmp="$(mktemp -d)"
+          trap 'rm -rf -- "$tmp"' EXIT
+          javac --release 17 -d "$tmp" android-identity/src/main/java/app/centralprojetos/identity/IdentityGate.java android-identity/tests/IdentityGateTest.java
+          java -cp "$tmp" app.centralprojetos.identity.IdentityGateTest
       - name: Testar exportação isolada do shell
         run: |
           tmp="$(mktemp -d)"
