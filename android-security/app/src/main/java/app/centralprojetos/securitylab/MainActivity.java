@@ -127,7 +127,11 @@ public final class MainActivity extends Activity {
             return;
         }
         try {
-            final boolean existing=file.exists();
+            // AtomicFile.exists() is not in the public Android SDK.
+            // Treat unfinished/legacy writes as existing so we fail closed.
+            File base=file.getBaseFile();
+            final boolean existing=base.exists()||new File(base.getPath()+".bak").exists()
+                ||new File(base.getPath()+".new").exists();
             final byte[] record=existing?readRecord():null;
             final SecretKey key=getKey(existing);
             final Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
