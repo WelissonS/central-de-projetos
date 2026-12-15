@@ -1,0 +1,48 @@
+name: Android — prévia funcional isolada
+on:
+  push:
+    branches: [v1.4.0-dev]
+    paths: ['android-preview/**', '.github/workflows/android-preview.yml']
+permissions:
+  contents: read
+concurrency:
+  group: central-android-preview
+  cancel-in-progress: true
+jobs:
+  build:
+    if: ${{ github.event.repository.private == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Conferir ambiente e compilar prévia
+        shell: bash
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          if [[ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" || ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]]; then
+            manager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+            if [[ ! -x "$manager" ]]; then
+              manager="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f -executable | sort -V | tail -1)"
+            fi
+            test -x "$manager"
+            "$manager" --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;35.0.0'
+          fi
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          bash android-preview/build-sdk-preview.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: central-android-preview-debug
+          path: |
+            android-preview/build/sdk-preview/app-debug.apk
+            android-preview/build/sdk-preview/app-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 1

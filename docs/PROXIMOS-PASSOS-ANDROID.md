@@ -35,3 +35,6 @@ Cada projeto tem seu ciclo e código próprios. A Central prepara o consumidor c
 
 ## Alinhamento de observação e preservação
 A CENTRAL DE PROJETOS não controla aplicativos, não provisiona recursos para eles e não aplica suas recomendações. Preservar no próprio espaço evidências de desenvolvimento e de uso separadas, versões oficiais e links, decisões, falhas e testes. GitHub com cursor/commit; Drive com arquivos autorizados e IDs; APK com versão própria; site com publicação comprovada. Backups de conhecimento, de código autorizado e de recuperação não são equivalentes; testar integridade e restauração própria. Não copiar acervos pessoais ou credenciais. A integração voluntária é revogável e não exige SDK; o consumidor pode evoluir com dados sintéticos sem bloquear o produtor. Ver seção 17 do planejamento mestre.
+
+## Evidência e continuidade Android
+Laboratório 0.0.1 executado pelo titular: diagnóstico básico e persistência aprovados nas capturas. Prévia funcional separada em android-preview/ reutiliza base 1.4.0/14, com backup manual via SAF, sem rede e dados fictícios. Build e ensaio do portão/ZIP ainda necessários. Não autoriza alterar a PWA ou privatizar o repositório.
