@@ -35,6 +35,12 @@ final class BindingPayload implements AutoCloseable {
         try{return new BindingPayload(new String(id,StandardCharsets.US_ASCII),key);}
         finally{Arrays.fill(key,(byte)0);}
     }
+    byte[] sealRevision(long revision,byte[] parent,byte[] plain)throws java.security.GeneralSecurityException{
+        check();return RevisionCrypto.seal(key,subject,revision,parent,plain);
+    }
+    byte[] openRevision(long revision,byte[] parent,byte[] packed)throws java.security.GeneralSecurityException{
+        check();return RevisionCrypto.open(key,subject,revision,parent,packed);
+    }
     private void check(){if(closed)throw new IllegalStateException("Binding closed");}
     @Override public void close(){Arrays.fill(key,(byte)0);closed=true;}
 }

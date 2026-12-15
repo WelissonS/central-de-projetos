@@ -45,6 +45,7 @@ public final class NativeIdentitySession implements AutoCloseable {
     private IdentityGate gate=new IdentityGate();
     private State state=State.LOCKED;
     private BindingPayload pending,open;
+    private NativeRevisionStore revisions;
     private CancellationSignal signal;
     private Future<?> verification;
     private long generation;
@@ -80,6 +81,7 @@ public final class NativeIdentitySession implements AutoCloseable {
         CancellationSignal s=signal;signal=null;if(s!=null)s.cancel();
         Future<?> f=verification;verification=null;if(f!=null)f.cancel(true);
         if(pending!=null){pending.close();pending=null;}
+        if(revisions!=null){try{revisions.close();}finally{revisions=null;}}
         if(open!=null){open.close();open=null;}
         gate.lock();gate=new IdentityGate();
     }
@@ -89,7 +91,7 @@ public final class NativeIdentitySession implements AutoCloseable {
     public void beginEnrollment(){
         main();if(closed)return;
         clear();
-        if(hasBinding()||!configured()||!deviceReady()){show(State.UNAVAILABLE);return;}
+        if(hasBinding()||NativeRevisionStore.exists(activity.getNoBackupFilesDir())||!configured()||!deviceReady()){show(State.UNAVAILABLE);return;}
         long id=generation;
         String nonce=gate.beginLogin(SystemClock.elapsedRealtime());
         signal=new CancellationSignal();
@@ -108,7 +110,7 @@ public final class NativeIdentitySession implements AutoCloseable {
                     activity.getMainExecutor().execute(()->{
                         if(!alive(id))return;
                         verification=null;signal=null;
-                        if(verified==null||hasBinding()||!gate.acceptVerifiedLogin(verified,nonce,SystemClock.elapsedRealtime())){
+                        if(verified==null||hasBinding()||NativeRevisionStore.exists(activity.getNoBackupFilesDir())||!gate.acceptVerifiedLogin(verified,nonce,SystemClock.elapsedRealtime())){
                             fail(State.FAILED);return;
                         }
                         try{pending=BindingPayload.generate(verified);prompt(id,true);}
@@ -176,7 +178,7 @@ public final class NativeIdentitySession implements AutoCloseable {
                         if(authorized==null)throw new SecurityException("Crypto authentication");
                         authorized.updateAAD(AAD);
                         if(enroll){
-                            if(pending==null||hasBinding())throw new SecurityException("Enrollment changed");
+                            if(pending==null||hasBinding()||NativeRevisionStore.exists(activity.getNoBackupFilesDir()))throw new SecurityException("Enrollment changed");
                             plaintext=pending.encode();
                             byte[] encrypted=authorized.doFinal(plaintext),iv=authorized.getIV();
                             if(iv==null||iv.length!=12)throw new SecurityException("Binding IV");
@@ -190,11 +192,33 @@ public final class NativeIdentitySession implements AutoCloseable {
                         decoded=BindingPayload.decode(plaintext);
                         if(!gate.restoreVerifiedBinding(decoded.subject())||!gate.unlockAfterVerifiedDeviceCrypto(decoded.subject()))
                             throw new SecurityException("Binding identity");
-                        open=decoded;decoded=null;show(State.UNLOCKED);
+                        open=decoded;decoded=null;
+                        revisions=new NativeRevisionStore(activity.getNoBackupFilesDir(),open);
+                        show(State.UNLOCKED);
                     }catch(Exception e){fail(State.FAILED);}
                     finally{if(plaintext!=null)Arrays.fill(plaintext,(byte)0);if(decoded!=null)decoded.close();}
                 }
             });
+    }
+    /** Native caller owns the returned plaintext and must clear it on lock.
+     * Prototype bounded synchronous operations; move off main thread with lifecycle
+     * fencing before exposing to a production UI. Never bridge keys or snapshots to JS. */
+    public static final class LocalSnapshot implements AutoCloseable{
+        public final long revision;
+        private byte[] bytes;
+        private LocalSnapshot(long revision,byte[] bytes){this.revision=revision;this.bytes=bytes;}
+        public byte[] copyBytes(){if(bytes==null)throw new IllegalStateException("Snapshot closed");return bytes.clone();}
+        @Override public void close(){if(bytes!=null){Arrays.fill(bytes,(byte)0);bytes=null;}}
+    }
+    public LocalSnapshot readLocal()throws Exception{
+        main();if(!isUnlocked()||revisions==null)throw new SecurityException("Locked");
+        try(NativeRevisionStore.Row row=revisions.latest()){
+            return row==null?null:new LocalSnapshot(row.rev,row.plain.clone());
+        }
+    }
+    public long saveLocal(long expectedRevision,byte[] snapshot)throws Exception{
+        main();if(!isUnlocked()||revisions==null)throw new SecurityException("Locked");
+        return revisions.append(expectedRevision,snapshot);
     }
     @Override public void close(){
         main();if(!closed){closed=true;clear();worker.shutdownNow();state=State.LOCKED;}
