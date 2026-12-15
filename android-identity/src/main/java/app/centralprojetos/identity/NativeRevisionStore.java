@@ -24,7 +24,9 @@ final class NativeRevisionStore implements AutoCloseable {
         File f=new File(dir,NAME);
         boolean existing=exists(dir);
         if(existing&&!f.isFile())throw new SecurityException("Local database missing");
-        db=SQLiteDatabase.openDatabase(f.getPath(),null,SQLiteDatabase.OPEN_READWRITE|(existing?0:SQLiteDatabase.CREATE_IF_NECESSARY));
+        // Do not use Android's default corruption handler, which can delete files.
+        db=SQLiteDatabase.openDatabase(f.getPath(),null,SQLiteDatabase.OPEN_READWRITE|(existing?0:SQLiteDatabase.CREATE_IF_NECESSARY),
+            damaged->{throw new android.database.sqlite.SQLiteDatabaseCorruptException("Local database corrupt; preserve for recovery");});
         try{
             db.execSQL("PRAGMA synchronous=FULL");
             db.beginTransaction();

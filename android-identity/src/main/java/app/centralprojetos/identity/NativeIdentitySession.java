@@ -81,7 +81,7 @@ public final class NativeIdentitySession implements AutoCloseable {
         CancellationSignal s=signal;signal=null;if(s!=null)s.cancel();
         Future<?> f=verification;verification=null;if(f!=null)f.cancel(true);
         if(pending!=null){pending.close();pending=null;}
-        if(revisions!=null){try{revisions.close();}finally{revisions=null;}}
+        if(revisions!=null){try{revisions.close();}catch(RuntimeException ignored){}finally{revisions=null;}}
         if(open!=null){open.close();open=null;}
         gate.lock();gate=new IdentityGate();
     }
