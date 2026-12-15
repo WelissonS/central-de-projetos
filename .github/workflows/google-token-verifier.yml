@@ -1,0 +1,33 @@
+name: Identidade Google — verificação criptográfica isolada
+on:
+  push:
+    branches: [v1.4.0-dev]
+    paths: ['android-identity/**', '.github/workflows/google-token-verifier.yml']
+permissions:
+  contents: read
+concurrency:
+  group: central-google-token-verifier
+  cancel-in-progress: true
+jobs:
+  verifier:
+    if: ${{ github.event.repository.private == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Resolver dependência e testar com chaves sintéticas
+        shell: bash
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf -- "$tmp"' EXIT
+          mvn --batch-mode --no-transfer-progress org.apache.maven.plugins:maven-dependency-plugin:3.9.0:copy -Dartifact=com.nimbusds:nimbus-jose-jwt:10.11.1 -DoutputDirectory="$tmp"
+          jar="$tmp/nimbus-jose-jwt-10.11.1.jar"
+          test -s "$jar"
+          mkdir "$tmp/classes"
+          javac --release 17 -cp "$jar" -d "$tmp/classes" android-identity/src/main/java/app/centralprojetos/identity/IdentityGate.java android-identity/src/main/java/app/centralprojetos/identity/GoogleTokenVerifier.java android-identity/tests/GoogleTokenVerifierTest.java
+          java -cp "$jar:$tmp/classes" app.centralprojetos.identity.GoogleTokenVerifierTest
