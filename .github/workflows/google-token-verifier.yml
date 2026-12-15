@@ -25,8 +25,16 @@ jobs:
           export PATH="$JAVA_HOME/bin:$PATH"
           tmp="$(mktemp -d)"
           trap 'rm -rf -- "$tmp"' EXIT
-          mvn --batch-mode --no-transfer-progress org.apache.maven.plugins:maven-dependency-plugin:3.9.0:copy -Dartifact=com.nimbusds:nimbus-jose-jwt:10.11.1 -DoutputDirectory="$tmp"
+          # Exact published artifact; Google's documented Maven Central mirror.
+          # No plugin resolution, dynamic version, or third-party repository.
+          base="https://maven-central.storage-download.googleapis.com/maven2/com/nimbusds/nimbus-jose-jwt/10.11.1/nimbus-jose-jwt-10.11.1.jar"
           jar="$tmp/nimbus-jose-jwt-10.11.1.jar"
+          curl --fail --silent --show-error --proto '=https' --connect-timeout 10 --max-time 45 --retry 1 --max-filesize 5000000 "$base" -o "$jar"
+          curl --fail --silent --show-error --proto '=https' --connect-timeout 10 --max-time 30 --max-filesize 1024 "$base.sha256" -o "$tmp/checksum"
+          expected="$(tr -d '[:space:]' < "$tmp/checksum")"
+          [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]]
+          printf '%s  %s\n' "$expected" "$jar" | sha256sum -c -
+          sha256sum "$jar"
           test -s "$jar"
           mkdir "$tmp/classes"
           javac --release 17 -cp "$jar" -d "$tmp/classes" android-identity/src/main/java/app/centralprojetos/identity/IdentityGate.java android-identity/src/main/java/app/centralprojetos/identity/GoogleTokenVerifier.java android-identity/tests/GoogleTokenVerifierTest.java
