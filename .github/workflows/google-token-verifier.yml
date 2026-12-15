@@ -34,8 +34,9 @@ jobs:
           expected="$(tr -d '[:space:]' < "$tmp/checksum")"
           [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]]
           printf '%s  %s\n' "$expected" "$jar" | sha256sum -c -
-          sha256sum "$jar"
+          printf '%s  %s\n' "ffd6a3d4652ef4bc0bc3b688d63124e97a5e67f9ddd24a64f236e3c98f64d7c4" "$jar" | sha256sum -c -
           test -s "$jar"
           mkdir "$tmp/classes"
-          javac --release 17 -cp "$jar" -d "$tmp/classes" android-identity/src/main/java/app/centralprojetos/identity/IdentityGate.java android-identity/src/main/java/app/centralprojetos/identity/GoogleTokenVerifier.java android-identity/tests/GoogleTokenVerifierTest.java
+          javac --release 17 -cp "$jar" -d "$tmp/classes" android-identity/src/main/java/app/centralprojetos/identity/IdentityGate.java android-identity/src/main/java/app/centralprojetos/identity/GoogleTokenVerifier.java android-identity/tests/GoogleTokenVerifierTest.java android-identity/src/main/java/app/centralprojetos/identity/GooglePublicKeys.java android-identity/tests/GooglePublicKeysTest.java
           java -cp "$jar:$tmp/classes" app.centralprojetos.identity.GoogleTokenVerifierTest
+          java -cp "$jar:$tmp/classes" app.centralprojetos.identity.GooglePublicKeysTest
