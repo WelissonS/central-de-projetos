@@ -38,3 +38,6 @@ A CENTRAL DE PROJETOS não controla aplicativos, não provisiona recursos para e
 
 ## Evidência e continuidade Android
 Laboratório 0.0.1 executado pelo titular: diagnóstico básico e persistência aprovados nas capturas. Prévia funcional separada em android-preview/ reutiliza base 1.4.0/14, com backup manual via SAF, sem rede e dados fictícios. Build e ensaio do portão/ZIP ainda necessários. Não autoriza alterar a PWA ou privatizar o repositório.
+
+## Prioridade revisada após ensaio 0.1.0
+Titular relatou sucesso na instalação, abertura, criação de senha fictícia, ZIP de teste, entrada no painel, cadastro e novo backup; relatou reinstalação/abertura sem detalhes suficientes para comprovar restauração ou persistência de todo cadastro. Substituir portão manual no futuro Android: identidade Google, biometria/credencial nativa, armazenamento cifrado e recuperação, outbox e cache offline; depois sincronização Drive própria e acompanhamento incremental autorizado. Não repetir ensaio idêntico sem mudança relevante. Ver IDENTIDADE-SINCRONIZACAO-ANDROID.md. Prévia e PWA preservadas.

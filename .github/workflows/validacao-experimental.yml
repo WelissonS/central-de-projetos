@@ -36,6 +36,7 @@ jobs:
           node tests/cp-snapshot.test.mjs
           node tests/cp-manifest.test.mjs
           node tests/update-policy.test.mjs
+          node tests/sync-policy.test.mjs
       - name: Testar exportação isolada do shell
         run: |
           tmp="$(mktemp -d)"
