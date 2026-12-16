@@ -63,3 +63,6 @@ AES-256-GCM com IV aleatório, PBKDF2-SHA256 (600.000 iterações, salt aleatór
 
 ## Planejamento mestre (ramificação experimental)
 A evolução da Central, incluindo gestão de plataformas, cofre global, controle financeiro e Biblioteca de Infraestrutura Reutilizável, está documentada em [Planejamento mestre](docs/PLANEJAMENTO-MESTRE.md). Trata-se de arquitetura proposta, não de funcionalidades já implantadas.
+
+## Continuidade interativa das respostas
+Após cada etapa de desenvolvimento, o agente deve encerrar o relatório, a situação dos testes e a próxima etapa com o botão **Continuar desenvolvimento**, que envia exatamente `Continue` quando pressionado, se a interface suportar essa interação. Alternativamente, digitar `Continue` normalmente. Consulte a seção 8 de [AGENTS.md](AGENTS.md). Essa regra se aplica à conversa de desenvolvimento, não à interface do aplicativo.
