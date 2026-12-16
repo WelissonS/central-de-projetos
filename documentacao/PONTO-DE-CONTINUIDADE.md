@@ -25,3 +25,6 @@ Atualização inicial: 2026-12-16. Repositório oficial: https://github.com/Weli
 
 ## Adendo de 16/12/2026 — encerramento de etapas
 A CI documental 49799806901 foi confirmada como aprovada no commit `7c852ac5400744aa9432542efaa09d08d56db73f`. Ao encerrar cada etapa, aplicar a seção 8 de AGENTS.md: relatório, testes, próxima etapa e, ao final, botão **Continuar desenvolvimento** enviando `Continue`, ou instrução para digitar o comando se não houver suporte. A próxima etapa funcional permanece a mesma (validar prévia 0.2.0 e prototipar recuperação portátil sintética quando autorizado). Não retomar automaticamente; clique/comando explícito inicia a verificação inicial. Verificar CI do presente adendo no próximo comando.
+
+## Adendo de 16/12/2026 — padrão de início de novos projetos
+Aprovada a CI 49837064248 do adendo anterior. Prompt universal v0.4 e requisito do gerador registrados em docs/PROMPT-INICIO-PROJETO.txt e docs/MODELO-CONTINUIDADE-NOVOS-PROJETOS.md. Quando chegar à implementação do assistente de novos projetos, incorporar ambos ao prompt único copiável/exportável e testar os critérios, sem agir nas origens. A próxima etapa funcional atual não muda: ensaio offline 0.2.0 e recuperação portátil sintética quando autorizado. Não retomar enquanto o titular estiver enviando orientações. CI desta mudança a conferir.

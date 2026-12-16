@@ -66,3 +66,6 @@ A evolução da Central, incluindo gestão de plataformas, cofre global, control
 
 ## Continuidade interativa das respostas
 Após cada etapa de desenvolvimento, o agente deve encerrar o relatório, a situação dos testes e a próxima etapa com o botão **Continuar desenvolvimento**, que envia exatamente `Continue` quando pressionado, se a interface suportar essa interação. Alternativamente, digitar `Continue` normalmente. Consulte a seção 8 de [AGENTS.md](AGENTS.md). Essa regra se aplica à conversa de desenvolvimento, não à interface do aplicativo.
+
+## Modelo inicial de novos projetos
+O [prompt universal v0.4](docs/PROMPT-INICIO-PROJETO.txt) incorpora desde o início os quatro arquivos de continuidade, AGENTS.md, README, comandos padronizados e botão **Continuar desenvolvimento**. O [requisito do futuro gerador](docs/MODELO-CONTINUIDADE-NOVOS-PROJETOS.md) registra a inclusão dessas regras em um único prompt copiável/exportável; a funcionalidade no aplicativo permanece planejada.
