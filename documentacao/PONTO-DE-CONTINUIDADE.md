@@ -28,3 +28,6 @@ A CI documental 49799806901 foi confirmada como aprovada no commit `7c852ac54007
 
 ## Adendo de 16/12/2026 — padrão de início de novos projetos
 Aprovada a CI 49837064248 do adendo anterior. Prompt universal v0.4 e requisito do gerador registrados em docs/PROMPT-INICIO-PROJETO.txt e docs/MODELO-CONTINUIDADE-NOVOS-PROJETOS.md. Quando chegar à implementação do assistente de novos projetos, incorporar ambos ao prompt único copiável/exportável e testar os critérios, sem agir nas origens. A próxima etapa funcional atual não muda: ensaio offline 0.2.0 e recuperação portátil sintética quando autorizado. Não retomar enquanto o titular estiver enviando orientações. CI desta mudança a conferir.
+
+## Adendo de 16/12/2026 — fluxo do prompt inicial
+CI 49838030978 aprovada. Usar v0.5 para futuro gerador: prompt padrão copiável/exportável sem ideia prévia; ao colar, agente pede descrição livre, depois pesquisa ferramentas adequadas e propõe arquitetura. Critérios em docs/MODELO-CONTINUIDADE-NOVOS-PROJETOS.md. Próxima etapa funcional atual continua ensaio 0.2.0 e recuperação portátil sintética, somente quando autorizado a retomar. Conferir CI deste adendo.

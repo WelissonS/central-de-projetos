@@ -69,3 +69,6 @@ Após cada etapa de desenvolvimento, o agente deve encerrar o relatório, a situ
 
 ## Modelo inicial de novos projetos
 O [prompt universal v0.4](docs/PROMPT-INICIO-PROJETO.txt) incorpora desde o início os quatro arquivos de continuidade, AGENTS.md, README, comandos padronizados e botão **Continuar desenvolvimento**. O [requisito do futuro gerador](docs/MODELO-CONTINUIDADE-NOVOS-PROJETOS.md) registra a inclusão dessas regras em um único prompt copiável/exportável; a funcionalidade no aplicativo permanece planejada.
+
+## Fluxo do prompt padrão v0.5
+Copie o [prompt universal atualizado](docs/PROMPT-INICIO-PROJETO.txt) antes de descrever a ideia. Ao receber o prompt, o agente pergunta qual projeto deseja criar; após a descrição, pesquisa ferramentas e propõe arquitetura adequada às preferências e ao orçamento zero. Não exige formulário prévio. O gerador copiável/exportável na Central ainda é requisito futuro.
