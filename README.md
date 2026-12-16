@@ -72,3 +72,6 @@ O [prompt universal v0.4](docs/PROMPT-INICIO-PROJETO.txt) incorpora desde o iní
 
 ## Fluxo do prompt padrão v0.5
 Copie o [prompt universal atualizado](docs/PROMPT-INICIO-PROJETO.txt) antes de descrever a ideia. Ao receber o prompt, o agente pergunta qual projeto deseja criar; após a descrição, pesquisa ferramentas e propõe arquitetura adequada às preferências e ao orçamento zero. Não exige formulário prévio. O gerador copiável/exportável na Central ainda é requisito futuro.
+
+## Modelo de criação de projetos v0.6
+O [prompt universal](docs/PROMPT-INICIO-PROJETO.txt) agora inclui organização habitual APK + site, pasta exclusiva de projeto sob "Central de Projetos" no Drive, recursos tecnológicos declarados e regra de evolução a partir do catálogo de APIs/módulos observado. O [perfil](docs/PERFIL-TECNOLOGICO.md) e [requisitos do gerador](docs/MODELO-CONTINUIDADE-NOVOS-PROJETOS.md) descrevem o futuro prompt dinâmico, sanitizado e versionado. Ainda é modelo textual; integração automática do catálogo e UI não estão implementadas.

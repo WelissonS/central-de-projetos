@@ -31,3 +31,6 @@ Aprovada a CI 49837064248 do adendo anterior. Prompt universal v0.4 e requisito 
 
 ## Adendo de 16/12/2026 — fluxo do prompt inicial
 CI 49838030978 aprovada. Usar v0.5 para futuro gerador: prompt padrão copiável/exportável sem ideia prévia; ao colar, agente pede descrição livre, depois pesquisa ferramentas adequadas e propõe arquitetura. Critérios em docs/MODELO-CONTINUIDADE-NOVOS-PROJETOS.md. Próxima etapa funcional atual continua ensaio 0.2.0 e recuperação portátil sintética, somente quando autorizado a retomar. Conferir CI deste adendo.
+
+## Adendo de 16/12/2026 — conhecimento evolutivo na criação
+CI 49839927817 aprovada. Para futuro B11, usar v0.6 e critérios em MODELO-CONTINUIDADE-NOVOS-PROJETOS.md: base reutilizável + projeção autorizada atual de APIs/módulos/projetos, com organização APK/web e pasta Drive exclusiva, proveniência, atualização de informações e fallback sem catálogo. Não alterar origens. A próxima implementação funcional atual continua ensaio offline 0.2.0 e recuperação portátil sintética quando titular autorizar retomada. Conferir CI deste adendo.

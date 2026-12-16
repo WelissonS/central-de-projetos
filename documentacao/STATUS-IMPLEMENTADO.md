@@ -76,3 +76,6 @@ CI documental [49837064248](https://github.com/WelissonS/central-de-projetos/act
 
 ## Adendo de 16/12/2026 — prompt padrão v0.5
 CI [49838030978](https://github.com/WelissonS/central-de-projetos/actions/runs/49838030978) do commit `2840a1d49b1c07c2c6a841cc70d3d288d16101e3` aprovada. Modelo textual v0.5 detalha tecnologias e metodologia, elimina campo de ideia a preencher previamente e termina solicitando descrição livre; pesquisa de ferramentas pertinentes ocorre depois da resposta. Catálogo e disponibilidade real não presumidos. Modelo e requisitos do gerador atualizados; UI ainda não implementada, sem novo teste de aparelho. CI deste adendo a verificar.
+
+## Adendo de 16/12/2026 — organização e catálogo evolutivo v0.6
+CI [49839927817](https://github.com/WelissonS/central-de-projetos/actions/runs/49839927817) de `28ef95db8b8777281e661e5f5772b53e4fb09f6a` aprovada. Prompt v0.6 e perfil atualizados: APK/site espelhado quando pertinente, pasta exclusiva por projeto sob "Central de Projetos" no Drive, APIs/serviços declarados e geração futura a partir do catálogo evolutivo observado com evidências. Documentação pronta; inventário de contas/APIs real, observação dinâmica e gerador ainda não integrados. Sem criação de pastas Drive, acesso a Libris, nova API ou teste de aparelho. CI deste adendo a verificar.
