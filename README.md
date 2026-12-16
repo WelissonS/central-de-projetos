@@ -1,5 +1,22 @@
 # Projeto 00 — Central de Projetos | v1.1.0
 
+> **Continuidade oficial do desenvolvimento — 2026-12-16.** Este README contém instruções históricas da PWA 1.1.0 preservadas abaixo. A PWA estável é 1.3.1 build 03; o desenvolvimento web é 1.4.0 build 14 e a prévia Android offline 0.2.0 é um ensaio separado. Consulte sempre o status atual, não use o cabeçalho histórico como versão instalada. Não publicar/implantar ou alterar dados sem autorização específica.
+
+## Documentação e protocolo permanente
+
+A fonte central de continuidade é este repositório. A branch de trabalho atual é [v1.4.0-dev](https://github.com/WelissonS/central-de-projetos/tree/v1.4.0-dev); main continua estável. Se acessar por outra conversa/conta autorizada, selecionar a branch de desenvolvimento e ler primeiro:
+
+- [AGENTS.md — regras obrigatórias](AGENTS.md)
+- [STATUS-IMPLEMENTADO.md — situação verificada, testes e limites](documentacao/STATUS-IMPLEMENTADO.md)
+- [PONTO-DE-CONTINUIDADE.md — onde paramos e próxima etapa](documentacao/PONTO-DE-CONTINUIDADE.md)
+- [PLANEJAMENTO-IMPLEMENTACOES.md — backlog e critérios](documentacao/PLANEJAMENTO-IMPLEMENTACOES.md)
+- [CONTINUIDADE.md — histórico permanente](documentacao/CONTINUIDADE.md)
+
+**“Verifique o status do projeto”**: consultar documentos, código, commits e CI, relatar situação real, somente leitura. **“Continue” / “Continue com o projeto”**: verificar os mesmos dados e executar a próxima implementação segura, corrigindo falhas primeiro, atualizando os quatro documentos e preservando o histórico e trabalhos concorrentes. Nenhuma autorização automática para publicação, despesas, credenciais ou exclusão de dados. O protocolo vale para qualquer agente autorizado que o consulte; não é execução automática nem concede acesso.
+
+---
+
+
 Aplicativo web local-first, instalável (PWA). Data: 08/12/2026. Código estático sem serviços de terceiros. O pacote de distribuição é ZIP; a organização de dados no dispositivo NÃO depende de descompactar todos os projetos a cada uso.
 
 ## Publicação (GitHub Pages)
