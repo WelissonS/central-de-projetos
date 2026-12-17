@@ -46,3 +46,6 @@ Base bbd16b4 verificada: três CIs aprovadas, CI 49966629636 falhou na etapa de 
 
 ## Adendo funcional — fila de I/O (A04)
 Base 39ae5f62 confirmada: CI 49967184676 com 32/32 SQLite, geral 49967184527 e Google 49967184544 aprovadas. Implementada fila serial de operações e APIs assíncronas no controlador, com bloqueio e encerramento ordenados. Conferir CI desta mudança; se falhar corrigir primeiro. Próximo: testar fila com SQLite e threads reais em instrumentação, incluindo lock durante leitura/gravação, callback descartado, fechamento/reabertura e limites; reforçar limpeza no host/UI e retenção segura. A02 manual continua pendente. Sem ativar identidade Google/Drive, cofre real ou novo release.
+
+## Adendo funcional — concorrência instrumentada A04
+Base 06f394b confirmada com 20/20 fila JVM, 32/32 SQLite em emulador e três CIs success. Implementados 26 checks de fila com threads reais e SQLite, marcador obrigatório (total 58). Conferir CI do novo commit; corrigir falha relevante primeiro. Próximo trabalho independente: política de limites/retencão segura (sem exclusão/compactação destrutiva ou prometer rollback integral), testes de limites e caminho de recuperação/exportação cifrada; preparar UI e ciclo de vida nativo antes de uso real. A02 manual permanece pendente; sem habilitar Drive, OAuth, cofre real ou entregar novo APK.

@@ -157,6 +157,10 @@ public final class NativeStoreInstrumentation extends Instrumentation {
         Bundle result=new Bundle();
         try{
             persistence();rollback();corruption();boundaries();
+            int baseline=checks;
+            File threaded=fresh();
+            try{NativeQueueChecks.run(threaded,this::ok);}finally{cleanup(threaded);}
+            Bundle queueStatus=new Bundle();queueStatus.putString("stream","\nCP_QUEUE_PASS="+(checks-baseline)+"\n");sendStatus(0,queueStatus);
             result.putString("stream","\nCP_SQLITE_PASS="+checks+"\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable error){

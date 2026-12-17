@@ -35,3 +35,6 @@ Base 44c8e22: as três CIs anteriores aprovadas, incluindo 27 verificações de 
 
 ## Fila de I/O local
 CI 49967184676 confirmada (32/32 SQLite instrumentados), CI geral e Google aprovadas. LocalIoQueue e NativeIdentitySession agora usam executor serial SQLite, operações assíncronas, invalidação e limpeza de resultado. Sem Activity de produção, testes JVM da fila e compilação/CI pendentes nesta redação. Ver ../docs/FILA-IO-ANDROID.md.
+
+## Instrumentação da fila serial
+Base 06f394b: 20/20 JVM, 32/32 SQLite e três CIs aprovadas. NativeQueueChecks acrescenta 26 verificações de executor real e SQLite em cache sintético; marcador obrigatório no runner. Validação desta mudança pendente. Sem Activity/biometria, sem mudança de schema ou app entregue. Ver ../docs/FILA-IO-ANDROID.md.

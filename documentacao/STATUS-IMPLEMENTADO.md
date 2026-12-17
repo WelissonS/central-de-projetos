@@ -91,3 +91,6 @@ Base bbd16b4: validações geral 49966629591, Google 49966629583 e prévia offli
 
 ## Adendo — fila de I/O nativa
 Base 39ae5f6: CI Android 49967184676 confirmada nos logs, CP_SQLITE_PASS=32, todas as três CIs aprovadas. LocalIoQueue integrado a NativeIdentitySession: abertura/leitura/gravação/fechamento em executor serial, uma operação em voo, bloqueio imediato lógico, supressão de callback obsoleto e limpeza de cópias, encerramento em ordem. Uma gravação já iniciada pode confirmar; host deve reler e limpar UI/cópias. Testes JVM determinísticos e CI deste commit pendentes; não é teste de Activity ou aparelho físico. Sem PWA/APK entregue/Google/Drive real. Ver docs/FILA-IO-ANDROID.md.
+
+## Adendo — testes de concorrência da fila
+Base 06f394b: CI 49967957859 (20/20 fila JVM), 49967957878 (32/32 SQLite), 49967957868 (Google) aprovadas. Criada NativeQueueChecks com 26 verificações adicionais no Android, executor real, latches e SQLite: leitura durante lock, callback postado descartado, escrita enfileirada cancelada, escrita iniciada pode confirmar e é relida após reabertura, buffers limpos, fechamento serial. CI nova pendente; sem prova de Activity/biometria/aparelho físico, sem alteração do app ou dados reais.

@@ -135,3 +135,7 @@ Fonte: [histórico da branch de desenvolvimento no SHA auditado](https://github.
 ## Fila de I/O nativa e invalidação de sessão
 - Continue: base 39ae5f62a0ffc14b3bb5a0a1f8d39dc1dc61fa96, CI Android 49967184676 32/32 confirmados nos logs; geral 49967184527 e Google 49967184544 aprovadas. main preservada em 9c073e0; nenhum novo relato 0.2.0.
 - LocalIoQueue, testes JVM, integração NativeIdentitySession assíncrona, limpeza de cópias/snapshot e bloqueio lógico imediato com fechamento serial. Não interrompe transação já iniciada; limpeza best effort, Activity/threads reais ainda não validadas. CI deste commit pendente; nenhuma publicação, gasto, modificação de dados ou credenciais. Próximo: verificar CI, testes instrumentados worker e A02 manual.
+
+## Concorrência instrumentada de I/O
+- Continue: base 06f394b492c22866c046fd63225ed049dfa01ed0; CI 49967957859 com 20/20 fila, 49967957878 com 32/32 SQLite, 49967957868 Google aprovadas. main/preservação 9c073e0; A02 sem novo relato.
+- NativeQueueChecks adiciona 26 checks com SQLite e executor real, latches, lock antes e depois do despacho, cancelamento, escrita iniciada, reabertura, limpeza e fechamento; runner exige contagens. CI deste commit pendente. Nenhum código de produção alterado, nenhum gasto, publicação, credencial ou APK entregue. Próximo: verificar CI, limites/retencão e UI/ciclo de vida, A02 manual.

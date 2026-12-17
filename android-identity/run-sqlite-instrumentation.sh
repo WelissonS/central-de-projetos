@@ -71,7 +71,8 @@ component="$("$adb" -s "$serial" shell pm list instrumentation | tr -d '\r' | se
 [[ -n "$component" && "$component" != *$'\n'* ]] || fail "expected exactly one test instrumentation component"
 stage=sqlite-tests
 timeout 180 "$adb" -s "$serial" shell am instrument -w -r "$component" | tee "$tmp/result"
-grep -Eq 'CP_SQLITE_PASS=[1-9][0-9]*' "$tmp/result" || fail "test success marker absent"
+grep -Eq 'CP_SQLITE_PASS=58([[:space:]]|$)' "$tmp/result" || fail "expected total test count absent"
+grep -Eq 'CP_QUEUE_PASS=26([[:space:]]|$)' "$tmp/result" || fail "threaded queue test marker absent"
 grep -Eq 'INSTRUMENTATION_CODE: -1' "$tmp/result" || fail "instrumentation did not succeed"
 if grep -Eq 'CP_SQLITE_FAIL|INSTRUMENTATION_FAILED' "$tmp/result"; then fail "instrumentation reported failure"; fi
 echo "SQLite instrumentation verified"
