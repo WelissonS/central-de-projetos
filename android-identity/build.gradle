@@ -2,7 +2,10 @@ plugins { id 'com.android.library' version '8.13.2' }
 android {
     namespace 'app.centralprojetos.identity'
     compileSdk 36
-    defaultConfig { minSdk 30 }
+    defaultConfig {
+        minSdk 30
+        testInstrumentationRunner 'app.centralprojetos.identity.NativeStoreInstrumentation'
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

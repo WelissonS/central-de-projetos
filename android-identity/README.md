@@ -29,3 +29,6 @@ Revisão preventiva: handler explícito de corrupção do SQLite lança erro sem
 
 ## Recuperação portátil experimental
 RecoveryEnvelope é protótipo JVM isolado, não integrado ao controlador/SQLite. Segredo dedicado de 256 bits e envelope AES-GCM autenticado por identidade e cofre, candidato condicionado a revisão cifrada válida e destino declarado vazio. Sem persistência, contas, UX ou recuperação real; ver ../docs/RECUPERACAO-PORTATIL.md. Teste RecoveryEnvelopeTest no workflow geral; CI pendente na redação.
+
+## Robustez SQLite e ensaio instrumentado
+Base 44c8e22: as três CIs anteriores aprovadas, incluindo 27 verificações de recuperação. NativeRevisionStore rejeita vínculo fechado antes de tocar arquivos, verifica tipo/tamanho de metadados e serializa métodos por instância. Nova suíte instrumentada em src/androidTest, APK de teste isolado e emulador API35 no workflow de compilação; resultado desta mudança ainda pendente. Ver ../docs/SQLITE-ANDROID-TESTES.md. Worker e ciclo de vida ainda pendentes.

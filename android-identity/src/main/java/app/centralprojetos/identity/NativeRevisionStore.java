@@ -20,7 +20,8 @@ final class NativeRevisionStore implements AutoCloseable {
         return f.exists()||new File(f.getPath()+"-journal").exists()||new File(f.getPath()+"-wal").exists()||new File(f.getPath()+"-shm").exists();
     }
     NativeRevisionStore(File dir,BindingPayload binding)throws Exception{
-        this.binding=binding;
+        this.binding=java.util.Objects.requireNonNull(binding,"Binding required");
+        binding.subject(); // Reject a closed binding before touching storage.
         File f=new File(dir,NAME);
         boolean existing=exists(dir);
         if(existing&&!f.isFile())throw new SecurityException("Local database missing");
@@ -51,17 +52,23 @@ final class NativeRevisionStore implements AutoCloseable {
     /** Authenticate every bounded row, verify contiguous chain and retain only latest plaintext. */
     private Row scan()throws Exception{
         check();long rev=0;byte[] prev=new byte[32];Row last=null;
-        try(Cursor c=db.rawQuery("SELECT rev,parent,digest,length(payload) FROM revisions ORDER BY rev LIMIT 65",null)){
+        try(Cursor c=db.rawQuery("SELECT rev,typeof(rev),typeof(parent),length(parent),typeof(digest),length(digest),typeof(payload),length(payload) FROM revisions ORDER BY rev LIMIT 65",null)){
             while(c.moveToNext()){
-                long next=c.getLong(0);byte[] parent=c.getBlob(1),digest=c.getBlob(2);long size=c.getLong(3);
-                if(next!=rev+1||next>RevisionCrypto.MAX_REVISIONS||parent.length!=32||digest.length!=32||size<29||size>RevisionCrypto.MAX_PACKED||!MessageDigest.isEqual(prev,parent))
-                    throw new SecurityException("Revision chain");
-                byte[] packed;
-                try(Cursor blob=db.rawQuery("SELECT payload FROM revisions WHERE rev=?",new String[]{Long.toString(next)})){
+                long next=c.getLong(0),size=c.getLong(7);
+                // Inspect types and lengths before materializing any untrusted blob.
+                if(next!=rev+1||next>RevisionCrypto.MAX_REVISIONS||!"integer".equals(c.getString(1))
+                    ||!"blob".equals(c.getString(2))||c.getLong(3)!=32
+                    ||!"blob".equals(c.getString(4))||c.getLong(5)!=32
+                    ||!"blob".equals(c.getString(6))||size<29||size>RevisionCrypto.MAX_PACKED)
+                    throw new SecurityException("Revision format");
+                byte[] parent,digest,packed;
+                try(Cursor blob=db.rawQuery("SELECT parent,digest,payload FROM revisions WHERE rev=?",new String[]{Long.toString(next)})){
                     if(!blob.moveToFirst())throw new SecurityException("Missing revision");
-                    packed=blob.getBlob(0);
+                    parent=blob.getBlob(0);digest=blob.getBlob(1);packed=blob.getBlob(2);
                 }
-                if(packed.length!=size||!MessageDigest.isEqual(digest,RevisionCrypto.digest(packed)))throw new SecurityException("Revision digest");
+                if(parent==null||digest==null||packed==null||parent.length!=32||digest.length!=32
+                    ||packed.length!=size||!MessageDigest.isEqual(prev,parent)
+                    ||!MessageDigest.isEqual(digest,RevisionCrypto.digest(packed)))throw new SecurityException("Revision integrity");
                 byte[] plain=binding.openRevision(next,parent,packed);
                 if(last!=null)last.close();
                 last=new Row(next,digest,plain);rev=next;prev=digest;
@@ -69,7 +76,7 @@ final class NativeRevisionStore implements AutoCloseable {
             return last;
         }catch(Exception e){if(last!=null)last.close();throw e;}
     }
-    Row latest()throws Exception{
+    synchronized Row latest()throws Exception{
         check();Row row=null;
         db.beginTransaction();
         try{row=scan();db.setTransactionSuccessful();}
@@ -77,7 +84,7 @@ final class NativeRevisionStore implements AutoCloseable {
         finally{try{db.endTransaction();}catch(RuntimeException e){if(row!=null)row.close();throw e;}}
         return row;
     }
-    long append(long expected,byte[] plain)throws Exception{
+    synchronized long append(long expected,byte[] plain)throws Exception{
         check();if(expected<0||expected>=RevisionCrypto.MAX_REVISIONS||plain==null||plain.length<1||plain.length>RevisionCrypto.MAX_PLAIN)throw new IllegalArgumentException("Revision limit");
         db.beginTransaction();
         Row head=null;
@@ -91,5 +98,5 @@ final class NativeRevisionStore implements AutoCloseable {
             db.setTransactionSuccessful();return next;
         }finally{if(head!=null)head.close();db.endTransaction();}
     }
-    @Override public void close(){if(!closed){closed=true;db.close();}}
+    @Override public synchronized void close(){if(!closed){closed=true;db.close();}}
 }

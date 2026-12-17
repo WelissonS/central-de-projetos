@@ -12,12 +12,12 @@ jobs:
   compile:
     if: ${{ github.event.repository.private == false }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Compilar biblioteca Android (sem APK e sem OAuth)
+      - name: Compilar biblioteca Android e APK de teste isolado (sem OAuth)
         shell: bash
         run: |
           set -euo pipefail
@@ -35,4 +35,11 @@ jobs:
           [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]]
           printf '%s  %s\n' "$expected" "$tmp/gradle.zip" | sha256sum -c -
           unzip -q "$tmp/gradle.zip" -d "$tmp"
-          "$tmp/gradle-8.13/bin/gradle" -p android-identity --no-daemon --console=plain compileDebugJavaWithJavac
+          "$tmp/gradle-8.13/bin/gradle" -p android-identity --no-daemon --console=plain compileDebugJavaWithJavac assembleDebugAndroidTest
+      - name: Executar testes SQLite em Android (emulador)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          bash android-identity/run-sqlite-instrumentation.sh

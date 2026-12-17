@@ -82,3 +82,6 @@ CI [49839927817](https://github.com/WelissonS/central-de-projetos/actions/runs/4
 
 ## Adendo — 16/12/2026, recuperação portátil
 Base documental 2195a2e: CI 49841210106 confirmada. Implementado RecoveryEnvelope em android-identity: protótipo JVM AES-256-GCM, segredo dedicado aleatório, vínculo de versão/subject/cofre, candidato condicionado à autenticação de revisão e destino declarado vazio. Sem escrita, UI, Android real, transferência, rotação ou restauração completa. Teste RecoveryEnvelopeTest adicionado à CI geral; resultado desta alteração pendente. Prévia 0.2.0 continua sem confirmação de aparelho. Ver docs/RECUPERACAO-PORTATIL.md.
+
+## Adendo — 16/12/2026, robustez SQLite
+Recuperação 44c8e22: CI geral 49965972229 (27/27), identidade Google 49965972054 e compilação Android 49965972133 aprovadas. A04: NativeRevisionStore reforçado com validação de tipos/comprimentos, vínculo aberto e serialização por instância. Testes SQLite Android instrumentados escritos; workflow compila e executa em emulador API35; estado da CI deste commit pendente. Sem evidência de execução em aparelho ou perda de energia. Sem alteração de schema, PWA, dados reais ou APK instalado. Worker ainda pendente. Ver docs/SQLITE-ANDROID-TESTES.md.
