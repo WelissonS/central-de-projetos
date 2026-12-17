@@ -18,7 +18,7 @@ mkdir -p "$tmp/classes" "$tmp/dex" "$out"
 # Generated manifest only; the Gradle variant retains namespace in build.gradle.
 sed 's/<manifest xmlns:android=/<manifest package="app.centralprojetos.offlinepreview" xmlns:android=/' "$src/AndroidManifest.xml" > "$tmp/AndroidManifest.xml"
 "$tools/aapt2" link -o "$tmp/unsigned.apk" -I "$platform" --manifest "$tmp/AndroidManifest.xml" --min-sdk-version 30 --target-sdk-version 35 --version-code 1 --version-name 0.2.0-offline --debug-mode
-javac --release 8 -classpath "$platform" -d "$tmp/classes" "$src/java/app/centralprojetos/identity/OfflineProjectsActivity.java" "$src/java/app/centralprojetos/identity/TestProjects.java" "$root/../android-identity/src/main/java/app/centralprojetos/identity/BindingPayload.java" "$root/../android-identity/src/main/java/app/centralprojetos/identity/RevisionCrypto.java" "$root/../android-identity/src/main/java/app/centralprojetos/identity/NativeRevisionStore.java"
+javac --release 8 -classpath "$platform" -d "$tmp/classes" "$src/java/app/centralprojetos/identity/OfflineProjectsActivity.java" "$src/java/app/centralprojetos/identity/TestProjects.java" "$root/../android-identity/src/main/java/app/centralprojetos/identity/BindingPayload.java" "$root/../android-identity/src/main/java/app/centralprojetos/identity/RevisionCrypto.java" "$root/../android-identity/src/main/java/app/centralprojetos/identity/NativeRevisionStore.java" "$root/../android-identity/src/main/java/app/centralprojetos/identity/LocalStorageStatus.java"
 mapfile -d '' classes < <(find "$tmp/classes" -type f -name '*.class' -print0)
 test "${#classes[@]}" -gt 0
 "$tools/d8" --debug --min-api 30 --lib "$platform" --output "$tmp/dex" "${classes[@]}"

@@ -94,3 +94,6 @@ Base 39ae5f6: CI Android 49967184676 confirmada nos logs, CP_SQLITE_PASS=32, tod
 
 ## Adendo — testes de concorrência da fila
 Base 06f394b: CI 49967957859 (20/20 fila JVM), 49967957878 (32/32 SQLite), 49967957868 (Google) aprovadas. Criada NativeQueueChecks com 26 verificações adicionais no Android, executor real, latches e SQLite: leitura durante lock, callback postado descartado, escrita enfileirada cancelada, escrita iniciada pode confirmar e é relida após reabertura, buffers limpos, fechamento serial. CI nova pendente; sem prova de Activity/biometria/aparelho físico, sem alteração do app ou dados reais.
+
+## Adendo — retenção local A04
+Base 5c29f1b: CI geral 49968743678, Google 49968743575 e Android 49968743641 aprovadas; logs confirmam CP_QUEUE_PASS=26 e CP_SQLITE_PASS=58. Implementado LocalStorageStatus, contagem/bytes autenticados na cadeia e API assíncrona, aviso provisório aos 48, limite de 64 sem apagar histórico. Testes JVM e instrumentados adicionados, CI nova pendente. Exportação cifrada planejada, não implementada; sem UI, rede ou mudança de schema. Ver docs/RETENCAO-LOCAL.md.

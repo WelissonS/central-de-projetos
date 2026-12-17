@@ -38,3 +38,6 @@ CI 49967184676 confirmada (32/32 SQLite instrumentados), CI geral e Google aprov
 
 ## Instrumentação da fila serial
 Base 06f394b: 20/20 JVM, 32/32 SQLite e três CIs aprovadas. NativeQueueChecks acrescenta 26 verificações de executor real e SQLite em cache sintético; marcador obrigatório no runner. Validação desta mudança pendente. Sem Activity/biometria, sem mudança de schema ou app entregue. Ver ../docs/FILA-IO-ANDROID.md.
+
+## Retenção local
+Base 5c29f1b: CI geral 49968743678, Google 49968743575 e Android 49968743641 aprovadas; logs confirmam CP_QUEUE_PASS=26 e CP_SQLITE_PASS=58. LocalStorageStatus e storageStatusAsync informam contagem autenticada e bytes cifrados, aviso aos 48/64, capacidade cheia preserva leitura e histórico. Limite existente sem exclusão. Testes JVM e Android adicionados; CI nova pendente. Ver ../docs/RETENCAO-LOCAL.md.

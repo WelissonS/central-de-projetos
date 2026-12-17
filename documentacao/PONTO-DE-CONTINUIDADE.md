@@ -49,3 +49,6 @@ Base 39ae5f62 confirmada: CI 49967184676 com 32/32 SQLite, geral 49967184527 e G
 
 ## Adendo funcional — concorrência instrumentada A04
 Base 06f394b confirmada com 20/20 fila JVM, 32/32 SQLite em emulador e três CIs success. Implementados 26 checks de fila com threads reais e SQLite, marcador obrigatório (total 58). Conferir CI do novo commit; corrigir falha relevante primeiro. Próximo trabalho independente: política de limites/retencão segura (sem exclusão/compactação destrutiva ou prometer rollback integral), testes de limites e caminho de recuperação/exportação cifrada; preparar UI e ciclo de vida nativo antes de uso real. A02 manual permanece pendente; sem habilitar Drive, OAuth, cofre real ou entregar novo APK.
+
+## Adendo funcional — retenção A04
+Base 5c29f1b: CI geral 49968743678, Google 49968743575 e Android 49968743641 aprovadas; logs confirmam CP_QUEUE_PASS=26 e CP_SQLITE_PASS=58. Política de capacidade implementada, status assíncrono e testes de limites sem exclusão. Conferir CIs novas e corrigir falhas; CI 49968743641 já confirmada antes de mover branch. Próximo: protótipo de exportação cifrada versionada, autenticação de manifesto/cadeia e restauração sintética sem sobrescrita; depois UI/ciclo de vida e A02 manual. Sem ativar Drive/OAuth ou novo release.

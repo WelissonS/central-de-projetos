@@ -139,3 +139,7 @@ Fonte: [histórico da branch de desenvolvimento no SHA auditado](https://github.
 ## Concorrência instrumentada de I/O
 - Continue: base 06f394b492c22866c046fd63225ed049dfa01ed0; CI 49967957859 com 20/20 fila, 49967957878 com 32/32 SQLite, 49967957868 Google aprovadas. main/preservação 9c073e0; A02 sem novo relato.
 - NativeQueueChecks adiciona 26 checks com SQLite e executor real, latches, lock antes e depois do despacho, cancelamento, escrita iniciada, reabertura, limpeza e fechamento; runner exige contagens. CI deste commit pendente. Nenhum código de produção alterado, nenhum gasto, publicação, credencial ou APK entregue. Próximo: verificar CI, limites/retencão e UI/ciclo de vida, A02 manual.
+
+## Retenção e capacidade local
+- Continue: Base 5c29f1b: CI geral 49968743678, Google 49968743575 e Android 49968743641 aprovadas; logs confirmam CP_QUEUE_PASS=26 e CP_SQLITE_PASS=58. main/preservação 9c073e0; sem novo relato manual.
+- LocalStorageStatus, status em transação autenticada e API assíncrona; aviso 48/64, limite existente, sem exclusão; testes JVM e Android, build offline ajustado para fonte compartilhada. Exportação cifrada documentada como etapa futura. CI nova pendente. Sem despesas, publicação, dados reais ou alteração do APK entregue. Próximo: verificar CI, exportação autenticada sintética e UI/ciclo de vida.

@@ -75,3 +75,5 @@ Adendo A04: compilação de biblioteca e APK de instrumentação comprovada em b
 Adendo A04: 32/32 SQLite Android confirmados em 39ae5f6. Fila serial integrada ao controlador, testes JVM e CI pendentes; falta prova com threads reais e UI, retenção e proteção contra rollback integral. Ver docs/FILA-IO-ANDROID.md. A05 só após critérios de segurança aplicáveis.
 
 Adendo A04: 20/20 fila JVM, 32/32 SQLite e três CIs aprovadas em 06f394b; 26 checks instrumentados adicionais escritos para executor real/lock/reabertura, CI pendente. Retenção/limites seguros, UI e ciclo de vida continuam pendentes; sem alteração em produção.
+
+Adendo A04: 58/58 testes Android confirmados em 5c29f1b (26 concorrência). Contagem autenticada, aviso provisório aos 48/64, leitura no limite e preservação integral, bytes cifrados sem alegar quota real. Testes adicionais escritos; exportação autenticada ainda a implementar, compactação/rotação sem autorização não realizada. Ver docs/RETENCAO-LOCAL.md.

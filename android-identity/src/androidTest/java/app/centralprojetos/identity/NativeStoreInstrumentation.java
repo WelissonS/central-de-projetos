@@ -153,6 +153,47 @@ public final class NativeStoreInstrumentation extends Instrumentation {
             ok(dbFile(invalid).isFile(),"invalid metadata file preserved");
         }finally{cleanup(invalid);}
     }
+    private void retention()throws Exception {
+        File dir=fresh();byte[] one=bytes("x");
+        try(BindingPayload binding=BindingPayload.generate("synthetic-retention")){
+            try(NativeRevisionStore s=new NativeRevisionStore(dir,binding)){
+                LocalStorageStatus empty=s.storageStatus();
+                ok(empty.revisions==0&&empty.ciphertextBytes==0&&empty.canAppend(),"empty authenticated storage status");
+                // Seed 47 valid encrypted revisions in one transaction, avoiding quadratic setup.
+                byte[] parent=new byte[32];
+                try(SQLiteDatabase db=raw(dir)){
+                    db.beginTransaction();
+                    try{
+                        for(int i=1;i<=47;i++){
+                            byte[] packed=binding.sealRevision(i,parent,one),digest=RevisionCrypto.digest(packed);
+                            ContentValues values=new ContentValues();values.put("rev",i);values.put("parent",parent);values.put("digest",digest);values.put("payload",packed);
+                            db.insertOrThrow("revisions",null,values);parent=digest;
+                        }
+                        db.setTransactionSuccessful();
+                    }finally{db.endTransaction();}
+                }
+                LocalStorageStatus below=s.storageStatus();
+                ok(below.revisions==47&&below.ciphertextBytes==47*29&&below.level==LocalStorageStatus.Level.NORMAL,"authenticated byte count below warning");
+                ok(s.append(47,one)==48,"append to warning threshold");
+                LocalStorageStatus warning=s.storageStatus();
+                ok(warning.level==LocalStorageStatus.Level.NEAR_LIMIT&&warning.remainingRevisions==16&&warning.recommendsExport(),"warning recommends export before full");
+                for(int i=48;i<64;i++)s.append(i,one);
+                LocalStorageStatus full=s.storageStatus();
+                ok(full.level==LocalStorageStatus.Level.FULL&&full.revisions==64&&full.ciphertextBytes==64*29&&!full.canAppend(),"full status preserves all revisions");
+                reject("full store refuses another append",()->s.append(64,one));
+                head(s,64,one,"full store remains readable");
+            }
+            try(NativeRevisionStore reopened=new NativeRevisionStore(dir,binding)){
+                ok(reopened.storageStatus().revisions==64,"full status persists after reopen");
+                head(reopened,64,one,"full database latest preserved after reopen");
+            }
+            try(SQLiteDatabase db=raw(dir);android.database.Cursor c=db.rawQuery("SELECT count(*) FROM revisions",null)){
+                ok(c.moveToFirst()&&c.getInt(0)==64,"retention never deletes history");
+            }
+            try(SQLiteDatabase db=raw(dir)){db.execSQL("UPDATE revisions SET digest=zeroblob(32) WHERE rev=1");}
+            reject("storage status refuses tampered chain",()->{try(NativeRevisionStore ignored=new NativeRevisionStore(dir,binding)){ignored.storageStatus();}});
+        }finally{cleanup(dir);}
+    }
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
@@ -161,6 +202,8 @@ public final class NativeStoreInstrumentation extends Instrumentation {
             File threaded=fresh();
             try{NativeQueueChecks.run(threaded,this::ok);}finally{cleanup(threaded);}
             Bundle queueStatus=new Bundle();queueStatus.putString("stream","\nCP_QUEUE_PASS="+(checks-baseline)+"\n");sendStatus(0,queueStatus);
+            int retentionBase=checks;retention();
+            Bundle retentionStatus=new Bundle();retentionStatus.putString("stream","\nCP_RETENTION_PASS="+(checks-retentionBase)+"\n");sendStatus(0,retentionStatus);
             result.putString("stream","\nCP_SQLITE_PASS="+checks+"\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable error){

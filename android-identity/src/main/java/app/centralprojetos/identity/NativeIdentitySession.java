@@ -242,6 +242,16 @@ public final class NativeIdentitySession implements AutoCloseable {
             try{callback.completed(value,ok);}catch(RuntimeException e){fail(State.FAILED);}
         });
     }
+    /** Authenticated revision count and ciphertext bytes; not free disk space. */
+    public boolean storageStatusAsync(LocalResult<LocalStorageStatus> callback){
+        main();java.util.Objects.requireNonNull(callback);
+        if(!isUnlocked()||!io.available())return false;
+        long id=generation;
+        return io.submit(resource->resource.store.storageStatus(),()->{},(value,ok)->{
+            if(!alive(id)||!isUnlocked())return;
+            try{callback.completed(value,ok);}catch(RuntimeException e){fail(State.FAILED);}
+        });
+    }
     public boolean saveLocalAsync(long expectedRevision,byte[] snapshot,LocalResult<Long> callback){
         main();java.util.Objects.requireNonNull(callback);
         if(!isUnlocked()||!io.available())return false;

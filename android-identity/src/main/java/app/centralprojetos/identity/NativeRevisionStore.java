@@ -44,14 +44,14 @@ final class NativeRevisionStore implements AutoCloseable {
         }catch(Exception e){db.close();throw e;}
     }
     static final class Row implements AutoCloseable {
-        final long rev; final byte[] digest,plain;
-        Row(long rev,byte[] digest,byte[] plain){this.rev=rev;this.digest=digest;this.plain=plain;}
+        final long rev, ciphertextBytes; final byte[] digest,plain;
+        Row(long rev,byte[] digest,byte[] plain,long ciphertextBytes){this.rev=rev;this.digest=digest;this.plain=plain;this.ciphertextBytes=ciphertextBytes;}
         @Override public void close(){Arrays.fill(plain,(byte)0);}
     }
     private void check(){if(closed)throw new IllegalStateException("Database locked");}
     /** Authenticate every bounded row, verify contiguous chain and retain only latest plaintext. */
     private Row scan()throws Exception{
-        check();long rev=0;byte[] prev=new byte[32];Row last=null;
+        check();long rev=0,totalBytes=0;byte[] prev=new byte[32];Row last=null;
         try(Cursor c=db.rawQuery("SELECT rev,typeof(rev),typeof(parent),length(parent),typeof(digest),length(digest),typeof(payload),length(payload) FROM revisions ORDER BY rev LIMIT 65",null)){
             while(c.moveToNext()){
                 long next=c.getLong(0),size=c.getLong(7);
@@ -71,7 +71,8 @@ final class NativeRevisionStore implements AutoCloseable {
                     ||!MessageDigest.isEqual(digest,RevisionCrypto.digest(packed)))throw new SecurityException("Revision integrity");
                 byte[] plain=binding.openRevision(next,parent,packed);
                 if(last!=null)last.close();
-                last=new Row(next,digest,plain);rev=next;prev=digest;
+                totalBytes+=size;
+                last=new Row(next,digest,plain,totalBytes);rev=next;prev=digest;
             }
             return last;
         }catch(Exception e){if(last!=null)last.close();throw e;}
@@ -83,6 +84,11 @@ final class NativeRevisionStore implements AutoCloseable {
         catch(Exception e){if(row!=null)row.close();throw e;}
         finally{try{db.endTransaction();}catch(RuntimeException e){if(row!=null)row.close();throw e;}}
         return row;
+    }
+    synchronized LocalStorageStatus storageStatus()throws Exception{
+        try(Row row=latest()){
+            return row==null?LocalStorageStatus.verified(0,0):LocalStorageStatus.verified(row.rev,row.ciphertextBytes);
+        }
     }
     synchronized long append(long expected,byte[] plain)throws Exception{
         check();if(expected<0||expected>=RevisionCrypto.MAX_REVISIONS||plain==null||plain.length<1||plain.length>RevisionCrypto.MAX_PLAIN)throw new IllegalArgumentException("Revision limit");
