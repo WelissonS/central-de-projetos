@@ -43,3 +43,6 @@ Base 44c8e22 confirmada com três CIs success; recuperação 27/27. Alterado Nat
 
 ## Adendo funcional — correção de CI do SQLite
 Base bbd16b4 verificada: três CIs aprovadas, CI 49966629636 falhou na etapa de emulador após build aprovado. Corrigido provisionamento/diagnóstico do emulador em runner público padrão, sem alterar testes nem ocultar falha. Antes de integrar worker, conferir CI do novo commit, diagnosticar eventual falha e registrar execução real. A02 manual continua pendente; A04 worker e invalidação são próxima implementação após portão de CI. Sem novo APK entregue, integração real ou gasto.
+
+## Adendo funcional — fila de I/O (A04)
+Base 39ae5f62 confirmada: CI 49967184676 com 32/32 SQLite, geral 49967184527 e Google 49967184544 aprovadas. Implementada fila serial de operações e APIs assíncronas no controlador, com bloqueio e encerramento ordenados. Conferir CI desta mudança; se falhar corrigir primeiro. Próximo: testar fila com SQLite e threads reais em instrumentação, incluindo lock durante leitura/gravação, callback descartado, fechamento/reabertura e limites; reforçar limpeza no host/UI e retenção segura. A02 manual continua pendente. Sem ativar identidade Google/Drive, cofre real ou novo release.

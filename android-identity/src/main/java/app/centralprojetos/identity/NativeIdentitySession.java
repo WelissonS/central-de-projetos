@@ -31,7 +31,7 @@ import javax.crypto.spec.GCMParameterSpec;
  * Host must use trusted build configuration, FLAG_SECURE, lock on leaving protected UI,
  * and close on destruction. No Drive authorization or token persistence here. */
 public final class NativeIdentitySession implements AutoCloseable {
-    public enum State { LOCKED, GOOGLE_REQUIRED, VERIFYING, BIOMETRIC_REQUIRED, UNLOCKED, UNAVAILABLE, FAILED }
+    public enum State { LOCKED, GOOGLE_REQUIRED, VERIFYING, BIOMETRIC_REQUIRED, LOADING_LOCAL, UNLOCKED, UNAVAILABLE, FAILED }
     private static final int AUTH=BiometricManager.Authenticators.BIOMETRIC_STRONG|BiometricManager.Authenticators.DEVICE_CREDENTIAL;
     private static final String ALIAS="central.identity.binding.v1";
     private static final byte[] AAD="central.identity.binding:v1".getBytes(StandardCharsets.US_ASCII);
@@ -44,8 +44,16 @@ public final class NativeIdentitySession implements AutoCloseable {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private IdentityGate gate=new IdentityGate();
     private State state=State.LOCKED;
-    private BindingPayload pending,open;
-    private NativeRevisionStore revisions;
+    private BindingPayload pending;
+    private final ExecutorService ioWorker=Executors.newSingleThreadExecutor();
+    private final LocalIoQueue<LocalResources> io;
+    private LocalSnapshot visibleSnapshot;
+    private static final class LocalResources implements LocalIoQueue.Resource {
+        final File dir; final BindingPayload binding; NativeRevisionStore store;
+        LocalResources(File dir,BindingPayload binding){this.dir=dir;this.binding=binding;}
+        @Override public void open()throws Exception{store=new NativeRevisionStore(dir,binding);}
+        @Override public void close(){try{if(store!=null)store.close();}finally{binding.close();}}
+    }
     private CancellationSignal signal;
     private Future<?> verification;
     private long generation;
@@ -56,6 +64,7 @@ public final class NativeIdentitySession implements AutoCloseable {
         this.audience=audience;
         this.presenters=Set.copyOf(presenters);
         this.changed=java.util.Objects.requireNonNull(changed);
+        io=new LocalIoQueue<>(ioWorker,activity.getMainExecutor());
         file=new AtomicFile(new File(activity.getNoBackupFilesDir(),"central-binding-v1.enc"));
     }
     private void main(){if(Looper.myLooper()!=Looper.getMainLooper())throw new IllegalStateException("Main thread required");}
@@ -66,7 +75,7 @@ public final class NativeIdentitySession implements AutoCloseable {
         main();File f=file.getBaseFile();
         return f.exists()||new File(f.getPath()+".bak").exists()||new File(f.getPath()+".new").exists();
     }
-    public boolean isUnlocked(){main();return !closed&&open!=null&&gate.canReadLocal();}
+    public boolean isUnlocked(){main();return !closed&&state==State.UNLOCKED&&io.ready()&&gate.canReadLocal();}
     private boolean configured(){
         return audience!=null&&audience.matches("[A-Za-z0-9_-]{1,200}\\.apps\\.googleusercontent\\.com")
             &&!presenters.isEmpty()&&presenters.size()<=8&&presenters.stream().allMatch(s->s.matches("[A-Za-z0-9_-]{1,200}\\.apps\\.googleusercontent\\.com"));
@@ -81,8 +90,8 @@ public final class NativeIdentitySession implements AutoCloseable {
         CancellationSignal s=signal;signal=null;if(s!=null)s.cancel();
         Future<?> f=verification;verification=null;if(f!=null)f.cancel(true);
         if(pending!=null){pending.close();pending=null;}
-        if(revisions!=null){try{revisions.close();}catch(RuntimeException ignored){}finally{revisions=null;}}
-        if(open!=null){open.close();open=null;}
+        clearVisibleSnapshot();
+        io.invalidate();
         gate.lock();gate=new IdentityGate();
     }
     public void lock(){main();if(!closed){clear();show(State.LOCKED);}}
@@ -91,7 +100,7 @@ public final class NativeIdentitySession implements AutoCloseable {
     public void beginEnrollment(){
         main();if(closed)return;
         clear();
-        if(hasBinding()||NativeRevisionStore.exists(activity.getNoBackupFilesDir())||!configured()||!deviceReady()){show(State.UNAVAILABLE);return;}
+        if(!io.idle()||hasBinding()||NativeRevisionStore.exists(activity.getNoBackupFilesDir())||!configured()||!deviceReady()){show(State.UNAVAILABLE);return;}
         long id=generation;
         String nonce=gate.beginLogin(SystemClock.elapsedRealtime());
         signal=new CancellationSignal();
@@ -123,7 +132,7 @@ public final class NativeIdentitySession implements AutoCloseable {
     /** Existing identity: no network or OAuth required to unlock local data. */
     public void unlockLocal(){
         main();if(closed)return;clear();
-        if(!hasBinding()||!deviceReady()){show(State.UNAVAILABLE);return;}
+        if(!io.idle()||!hasBinding()||!deviceReady()){show(State.UNAVAILABLE);return;}
         try{prompt(generation,false);}catch(Exception e){fail(State.FAILED);}
     }
     private SecretKey key(boolean existing)throws Exception{
@@ -192,35 +201,64 @@ public final class NativeIdentitySession implements AutoCloseable {
                         decoded=BindingPayload.decode(plaintext);
                         if(!gate.restoreVerifiedBinding(decoded.subject())||!gate.unlockAfterVerifiedDeviceCrypto(decoded.subject()))
                             throw new SecurityException("Binding identity");
-                        open=decoded;decoded=null;
-                        revisions=new NativeRevisionStore(activity.getNoBackupFilesDir(),open);
-                        show(State.UNLOCKED);
+                        LocalResources resource=new LocalResources(activity.getNoBackupFilesDir(),decoded);
+                        if(!io.begin(resource,(unused,ok)->{
+                            if(!alive(id)){io.invalidate();return;}
+                            if(!ok){fail(State.FAILED);return;}
+                            show(State.UNLOCKED);
+                        }))throw new SecurityException("Local worker busy");
+                        decoded=null; // Ownership transferred to worker; closes after queued operations.
+                        show(State.LOADING_LOCAL);
                     }catch(Exception e){fail(State.FAILED);}
                     finally{if(plaintext!=null)Arrays.fill(plaintext,(byte)0);if(decoded!=null)decoded.close();}
                 }
             });
     }
-    /** Native caller owns the returned plaintext and must clear it on lock.
-     * Prototype bounded synchronous operations; move off main thread with lifecycle
-     * fencing before exposing to a production UI. Never bridge keys or snapshots to JS. */
+    /** Native-only asynchronous API. Callbacks execute on the main thread.
+     * At most one outstanding operation; on lock no stale callback is delivered.
+     * A transaction already started may commit; reload its state after unlocking. */
+    public interface LocalResult<T>{void completed(T result,boolean success);}
     public static final class LocalSnapshot implements AutoCloseable{
         public final long revision;
         private byte[] bytes;
         private LocalSnapshot(long revision,byte[] bytes){this.revision=revision;this.bytes=bytes;}
-        public byte[] copyBytes(){if(bytes==null)throw new IllegalStateException("Snapshot closed");return bytes.clone();}
-        @Override public void close(){if(bytes!=null){Arrays.fill(bytes,(byte)0);bytes=null;}}
+        public synchronized byte[] copyBytes(){if(bytes==null)throw new IllegalStateException("Snapshot closed");return bytes.clone();}
+        @Override public synchronized void close(){if(bytes!=null){Arrays.fill(bytes,(byte)0);bytes=null;}}
     }
-    public LocalSnapshot readLocal()throws Exception{
-        main();if(!isUnlocked()||revisions==null)throw new SecurityException("Locked");
-        try(NativeRevisionStore.Row row=revisions.latest()){
-            return row==null?null:new LocalSnapshot(row.rev,row.plain.clone());
-        }
+    private void clearVisibleSnapshot(){if(visibleSnapshot!=null){visibleSnapshot.close();visibleSnapshot=null;}}
+    public boolean isLocalBusy(){main();return !io.idle()&&!io.available();}
+    public boolean readLocalAsync(LocalResult<LocalSnapshot> callback){
+        main();java.util.Objects.requireNonNull(callback);
+        if(!isUnlocked()||!io.available())return false;
+        long id=generation;
+        clearVisibleSnapshot();
+        return io.submit(resource->{
+            try(NativeRevisionStore.Row row=resource.store.latest()){
+                return row==null?null:new LocalSnapshot(row.rev,row.plain.clone());
+            }
+        },()->{},(value,ok)->{
+            if(!alive(id)||!isUnlocked()){if(value!=null)value.close();return;}
+            visibleSnapshot=value;
+            try{callback.completed(value,ok);}catch(RuntimeException e){fail(State.FAILED);}
+        });
     }
-    public long saveLocal(long expectedRevision,byte[] snapshot)throws Exception{
-        main();if(!isUnlocked()||revisions==null)throw new SecurityException("Locked");
-        return revisions.append(expectedRevision,snapshot);
+    public boolean saveLocalAsync(long expectedRevision,byte[] snapshot,LocalResult<Long> callback){
+        main();java.util.Objects.requireNonNull(callback);
+        if(!isUnlocked()||!io.available())return false;
+        if(expectedRevision<0||expectedRevision>=RevisionCrypto.MAX_REVISIONS||snapshot==null||snapshot.length<1||snapshot.length>RevisionCrypto.MAX_PLAIN)
+            throw new IllegalArgumentException("Revision limit");
+        long id=generation;
+        byte[] owned=snapshot.clone();
+        boolean accepted=io.submit(resource->resource.store.append(expectedRevision,owned),
+            ()->Arrays.fill(owned,(byte)0),(value,ok)->{
+                if(!alive(id)||!isUnlocked())return;
+                if(ok)clearVisibleSnapshot();
+                try{callback.completed(value,ok);}catch(RuntimeException e){fail(State.FAILED);}
+            });
+        if(!accepted)Arrays.fill(owned,(byte)0);
+        return accepted;
     }
     @Override public void close(){
-        main();if(!closed){closed=true;clear();worker.shutdownNow();state=State.LOCKED;}
+        main();if(!closed){closed=true;clear();worker.shutdownNow();ioWorker.shutdown();state=State.LOCKED;}
     }
 }

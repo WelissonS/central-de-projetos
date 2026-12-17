@@ -32,3 +32,6 @@ RecoveryEnvelope é protótipo JVM isolado, não integrado ao controlador/SQLite
 
 ## Robustez SQLite e ensaio instrumentado
 Base 44c8e22: as três CIs anteriores aprovadas, incluindo 27 verificações de recuperação. NativeRevisionStore rejeita vínculo fechado antes de tocar arquivos, verifica tipo/tamanho de metadados e serializa métodos por instância. Nova suíte instrumentada em src/androidTest, APK de teste isolado e emulador API35 no workflow de compilação; resultado desta mudança ainda pendente. Ver ../docs/SQLITE-ANDROID-TESTES.md. Worker e ciclo de vida ainda pendentes.
+
+## Fila de I/O local
+CI 49967184676 confirmada (32/32 SQLite instrumentados), CI geral e Google aprovadas. LocalIoQueue e NativeIdentitySession agora usam executor serial SQLite, operações assíncronas, invalidação e limpeza de resultado. Sem Activity de produção, testes JVM da fila e compilação/CI pendentes nesta redação. Ver ../docs/FILA-IO-ANDROID.md.

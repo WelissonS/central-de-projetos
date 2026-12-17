@@ -71,3 +71,5 @@ Adendo 16/12/2026: recuperação portátil em docs/RECUPERACAO-PORTATIL.md; cód
 Adendo 16/12/2026: A03 protótipo 27/27 e compilação confirmados; A04 testes SQLite real em emulador, sem declarar aprovação antes da CI. Ver docs/SQLITE-ANDROID-TESTES.md. Worker e invalidação, ensaio físico, recuperação completa, limites/compactação continuam pendentes.
 
 Adendo A04: compilação de biblioteca e APK de instrumentação comprovada em bbd16b4; execução de teste bloqueada por ambiente CI 49966629636. Correção do runner implementada, nova CI pendente. Não considerar SQLite instrumentado aprovado até marcador e resultado verificados; manter worker/ciclo de vida na próxima etapa.
+
+Adendo A04: 32/32 SQLite Android confirmados em 39ae5f6. Fila serial integrada ao controlador, testes JVM e CI pendentes; falta prova com threads reais e UI, retenção e proteção contra rollback integral. Ver docs/FILA-IO-ANDROID.md. A05 só após critérios de segurança aplicáveis.

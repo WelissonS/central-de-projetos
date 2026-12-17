@@ -88,3 +88,6 @@ Recuperação 44c8e22: CI geral 49965972229 (27/27), identidade Google 499659720
 
 ## Adendo — correção da instrumentação Android
 Base bbd16b4: validações geral 49966629591, Google 49966629583 e prévia offline 49966629670 aprovadas. CI 49966629636: biblioteca e APK instrumentado compilaram; execução falhou antes dos testes (pré-requisitos silenciosos, causa específica desconhecida). Corrigido script de ambiente e diagnósticos, sem mudança de código SQLite ou schema. CI nova pendente. Prévia recompilada não é atualização autorizada e teste físico 0.2.0 permanece pendente.
+
+## Adendo — fila de I/O nativa
+Base 39ae5f6: CI Android 49967184676 confirmada nos logs, CP_SQLITE_PASS=32, todas as três CIs aprovadas. LocalIoQueue integrado a NativeIdentitySession: abertura/leitura/gravação/fechamento em executor serial, uma operação em voo, bloqueio imediato lógico, supressão de callback obsoleto e limpeza de cópias, encerramento em ordem. Uma gravação já iniciada pode confirmar; host deve reler e limpar UI/cópias. Testes JVM determinísticos e CI deste commit pendentes; não é teste de Activity ou aparelho físico. Sem PWA/APK entregue/Google/Drive real. Ver docs/FILA-IO-ANDROID.md.

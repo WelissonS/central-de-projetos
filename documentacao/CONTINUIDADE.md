@@ -131,3 +131,7 @@ Fonte: [histórico da branch de desenvolvimento no SHA auditado](https://github.
 ## 2026-12-16/17 — Correção de ambiente de instrumentação
 - Continue: HEAD bbd16b46fde2233e1f81a012f30aef09366d621d; CI geral, Google e prévia offline aprovadas. CI 49966629636 compilou biblioteca e APK de teste, mas falhou no início do script do emulador com código 1 e sem indicação do requisito ausente; nenhuma asserção executada. Sem novo relato manual.
 - Corrigido script para descobrir SDK, instalar componentes oficiais ausentes, diagnosticar pré-requisitos e fases, fallback software com prazos quando KVM indisponível, validação de marcador e código de sucesso. Workflow inclui bash -n. Sem mudança de lógica SQLite, teste ou app; CI nova pendente. R$ 0, nenhuma publicação, credencial, instalação ou modificação de dados. Próximo: conferir CI e avançar worker apenas após tratar falhas relevantes.
+
+## Fila de I/O nativa e invalidação de sessão
+- Continue: base 39ae5f62a0ffc14b3bb5a0a1f8d39dc1dc61fa96, CI Android 49967184676 32/32 confirmados nos logs; geral 49967184527 e Google 49967184544 aprovadas. main preservada em 9c073e0; nenhum novo relato 0.2.0.
+- LocalIoQueue, testes JVM, integração NativeIdentitySession assíncrona, limpeza de cópias/snapshot e bloqueio lógico imediato com fechamento serial. Não interrompe transação já iniciada; limpeza best effort, Activity/threads reais ainda não validadas. CI deste commit pendente; nenhuma publicação, gasto, modificação de dados ou credenciais. Próximo: verificar CI, testes instrumentados worker e A02 manual.
