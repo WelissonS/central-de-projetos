@@ -69,3 +69,5 @@ Requisito confirmado: APK principal/site espelhado quando pertinente, pasta mãe
 Adendo 16/12/2026: recuperação portátil em docs/RECUPERACAO-PORTATIL.md; código sem rede/armazenamento, testes sintéticos de candidato, destino ocupado/desconhecido, material perdido e adulteração. A02 ainda manual; próxima tarefa independente A04 após CI. A03 só encerra com validação, modelo de ameaça revisado, escolha de UX e portões de integração.
 
 Adendo 16/12/2026: A03 protótipo 27/27 e compilação confirmados; A04 testes SQLite real em emulador, sem declarar aprovação antes da CI. Ver docs/SQLITE-ANDROID-TESTES.md. Worker e invalidação, ensaio físico, recuperação completa, limites/compactação continuam pendentes.
+
+Adendo A04: compilação de biblioteca e APK de instrumentação comprovada em bbd16b4; execução de teste bloqueada por ambiente CI 49966629636. Correção do runner implementada, nova CI pendente. Não considerar SQLite instrumentado aprovado até marcador e resultado verificados; manter worker/ciclo de vida na próxima etapa.

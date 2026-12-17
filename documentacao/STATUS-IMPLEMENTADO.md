@@ -85,3 +85,6 @@ Base documental 2195a2e: CI 49841210106 confirmada. Implementado RecoveryEnvelop
 
 ## Adendo — 16/12/2026, robustez SQLite
 Recuperação 44c8e22: CI geral 49965972229 (27/27), identidade Google 49965972054 e compilação Android 49965972133 aprovadas. A04: NativeRevisionStore reforçado com validação de tipos/comprimentos, vínculo aberto e serialização por instância. Testes SQLite Android instrumentados escritos; workflow compila e executa em emulador API35; estado da CI deste commit pendente. Sem evidência de execução em aparelho ou perda de energia. Sem alteração de schema, PWA, dados reais ou APK instalado. Worker ainda pendente. Ver docs/SQLITE-ANDROID-TESTES.md.
+
+## Adendo — correção da instrumentação Android
+Base bbd16b4: validações geral 49966629591, Google 49966629583 e prévia offline 49966629670 aprovadas. CI 49966629636: biblioteca e APK instrumentado compilaram; execução falhou antes dos testes (pré-requisitos silenciosos, causa específica desconhecida). Corrigido script de ambiente e diagnósticos, sem mudança de código SQLite ou schema. CI nova pendente. Prévia recompilada não é atualização autorizada e teste físico 0.2.0 permanece pendente.

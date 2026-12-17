@@ -40,3 +40,6 @@ CI 49841210106 aprovada no SHA 2195a2e; implementado núcleo experimental de rec
 
 ## Adendo funcional — 16/12/2026, A04 SQLite
 Base 44c8e22 confirmada com três CIs success; recuperação 27/27. Alterado NativeRevisionStore, criada suíte instrumentada e execução CI em emulador isolado. Conferir CI do commit (incluindo build offline acionado por fonte compartilhada), distinguir falha de ambiente e de teste; corrigir antes de avançar. A02 ainda pendente de relato. Próxima implementação A04: worker de I/O e geração de sessão, limpar snapshots obsoletos, bloquear imediatamente a UI, garantir encerramento/ordem das tarefas e registrar limites. Não ativar integrações nem entregar APK debug recompilado como update.
+
+## Adendo funcional — correção de CI do SQLite
+Base bbd16b4 verificada: três CIs aprovadas, CI 49966629636 falhou na etapa de emulador após build aprovado. Corrigido provisionamento/diagnóstico do emulador em runner público padrão, sem alterar testes nem ocultar falha. Antes de integrar worker, conferir CI do novo commit, diagnosticar eventual falha e registrar execução real. A02 manual continua pendente; A04 worker e invalidação são próxima implementação após portão de CI. Sem novo APK entregue, integração real ou gasto.

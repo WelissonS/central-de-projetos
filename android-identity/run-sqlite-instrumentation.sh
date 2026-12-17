@@ -1,22 +1,40 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
+stage=preflight
+trap 'rc=$?; printf "CP_SQLITE_ENV_OR_TEST_FAILURE stage=%s line=%s exit=%s\n" "$stage" "$LINENO" "$rc" >&2; exit "$rc"' ERR
+fail(){ printf 'CP_SQLITE_FAILURE stage=%s: %s\n' "$stage" "$*" >&2; exit 1; }
 sdk="${ANDROID_HOME:?Android SDK required}"
 export ANDROID_SDK_ROOT="$sdk"
+image='system-images;android-35;google_apis;x86_64'
+echo "SQLite Android test: checking SDK, tools and acceleration"
+manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+if [[ ! -x "$manager" ]]; then
+  manager="$(find "$sdk/cmdline-tools" -path '*/bin/sdkmanager' -type f -executable 2>/dev/null | sort -V | tail -1 || true)"
+fi
+[[ -n "$manager" && -x "$manager" ]] || fail "sdkmanager unavailable in Android SDK"
+avd="$(dirname "$manager")/avdmanager"
+[[ -x "$avd" ]] || fail "avdmanager unavailable"
 adb="$sdk/platform-tools/adb"
 emulator="$sdk/emulator/emulator"
-manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
-avd="$sdk/cmdline-tools/latest/bin/avdmanager"
-image='system-images;android-35;google_apis;x86_64'
-test -x "$adb"
-test -x "$emulator"
-test -x "$manager"
-test -x "$avd"
-test -c /dev/kvm
-# Standard public hosted runner only. No paid runner, accounts or remote services.
-if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then sudo chmod a+rw /dev/kvm; fi
-if [[ ! -f "$sdk/system-images/android-35/google_apis/x86_64/source.properties" ]]; then
-  "$manager" --sdk_root="$sdk" "$image"
+packages=()
+[[ -x "$adb" ]] || packages+=('platform-tools')
+[[ -x "$emulator" ]] || packages+=('emulator')
+[[ -f "$sdk/system-images/android-35/google_apis/x86_64/source.properties" ]] || packages+=("$image")
+stage=sdk-install
+if (( ${#packages[@]} )); then
+  printf 'Installing missing official SDK packages: %s\n' "${packages[*]}"
+  timeout 300 "$manager" --sdk_root="$sdk" "${packages[@]}"
 fi
+[[ -x "$adb" && -x "$emulator" ]] || fail "adb or emulator unavailable after SDK setup"
+stage=acceleration
+accel=off
+if [[ -c /dev/kvm ]]; then
+  if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+    sudo chown "$(id -u):$(id -g)" /dev/kvm || echo "KVM permission setup unavailable"
+  fi
+  if [[ -r /dev/kvm && -w /dev/kvm ]] && "$emulator" -accel-check; then accel=on; fi
+fi
+echo "Emulator acceleration: $accel (software fallback on standard runner if needed)"
 tmp="$(mktemp -d)"
 export ANDROID_AVD_HOME="$tmp/avd"
 mkdir -p "$ANDROID_AVD_HOME"
@@ -25,28 +43,35 @@ port=5560
 serial="emulator-$port"
 pid=''
 cleanup() {
+  rc=$?
+  if [[ "$rc" != 0 && -f "$tmp/emulator.log" ]]; then tail -80 "$tmp/emulator.log" >&2 || true; fi
   if [[ -n "$pid" ]]; then "$adb" -s "$serial" emu kill >/dev/null 2>&1 || true; kill "$pid" 2>/dev/null || true; fi
   rm -rf -- "$tmp"
 }
 trap cleanup EXIT
+stage=avd-create
 printf 'no\n' | "$avd" create avd -n "$name" -k "$image" --force
-"$emulator" -avd "$name" -port "$port" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 >"$tmp/emulator.log" 2>&1 &
+stage=emulator-boot
+"$emulator" -avd "$name" -port "$port" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 -accel "$accel" >"$tmp/emulator.log" 2>&1 &
 pid=$!
-timeout 240 "$adb" -s "$serial" wait-for-device
+deadline=$((SECONDS+420))
 boot=0
-for i in $(seq 1 90); do
-  kill -0 "$pid"
-  if [[ "$("$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then boot=1; break; fi
-  sleep 2
+while (( SECONDS < deadline )); do
+  kill -0 "$pid" 2>/dev/null || fail "emulator exited during boot"
+  if [[ "$(timeout 8 "$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]]; then boot=1; break; fi
+  sleep 3
 done
-if [[ "$boot" != 1 ]]; then tail -60 "$tmp/emulator.log"; exit 1; fi
+[[ "$boot" == 1 ]] || fail "emulator boot deadline exceeded"
+stage=apk-install
 apk="$(find android-identity/build/outputs/apk/androidTest/debug -maxdepth 1 -name '*.apk' -type f -print -quit)"
-test -n "$apk"
-"$adb" -s "$serial" install "$apk"
-# The library test APK is self-instrumenting. Resolve exact component from package manager.
+[[ -n "$apk" ]] || fail "instrumentation APK not found"
+timeout 90 "$adb" -s "$serial" install "$apk"
+stage=instrumentation-discovery
 component="$("$adb" -s "$serial" shell pm list instrumentation | tr -d '\r' | sed -n 's/^instrumentation:\([^ ]*\/app\.centralprojetos\.identity\.NativeStoreInstrumentation\) .*/\1/p')"
-test -n "$component"
-timeout 120 "$adb" -s "$serial" shell am instrument -w -r "$component" | tee "$tmp/result"
-grep -Eq 'CP_SQLITE_PASS=[0-9]+' "$tmp/result"
-grep -Eq 'INSTRUMENTATION_CODE: -1' "$tmp/result"
-! grep -Eq 'CP_SQLITE_FAIL|INSTRUMENTATION_FAILED' "$tmp/result"
+[[ -n "$component" && "$component" != *$'\n'* ]] || fail "expected exactly one test instrumentation component"
+stage=sqlite-tests
+timeout 180 "$adb" -s "$serial" shell am instrument -w -r "$component" | tee "$tmp/result"
+grep -Eq 'CP_SQLITE_PASS=[1-9][0-9]*' "$tmp/result" || fail "test success marker absent"
+grep -Eq 'INSTRUMENTATION_CODE: -1' "$tmp/result" || fail "instrumentation did not succeed"
+if grep -Eq 'CP_SQLITE_FAIL|INSTRUMENTATION_FAILED' "$tmp/result"; then fail "instrumentation reported failure"; fi
+echo "SQLite instrumentation verified"
