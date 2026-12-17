@@ -42,11 +42,12 @@ jobs:
         run: |
           tmp="$(mktemp -d)"
           trap 'rm -rf -- "$tmp"' EXIT
-          javac --release 17 -d "$tmp" android-identity/src/main/java/app/centralprojetos/identity/IdentityGate.java android-identity/tests/IdentityGateTest.java android-identity/src/main/java/app/centralprojetos/identity/BindingPayload.java android-identity/tests/BindingPayloadTest.java android-identity/src/main/java/app/centralprojetos/identity/RevisionCrypto.java android-identity/tests/RevisionCryptoTest.java android-offline/app/src/main/java/app/centralprojetos/identity/TestProjects.java android-offline/tests/TestProjectsTest.java
+          javac --release 17 -d "$tmp" android-identity/src/main/java/app/centralprojetos/identity/IdentityGate.java android-identity/tests/IdentityGateTest.java android-identity/src/main/java/app/centralprojetos/identity/BindingPayload.java android-identity/tests/BindingPayloadTest.java android-identity/src/main/java/app/centralprojetos/identity/RevisionCrypto.java android-identity/tests/RevisionCryptoTest.java android-offline/app/src/main/java/app/centralprojetos/identity/TestProjects.java android-offline/tests/TestProjectsTest.java android-identity/src/main/java/app/centralprojetos/identity/RecoveryEnvelope.java android-identity/tests/RecoveryEnvelopeTest.java
           java -cp "$tmp" app.centralprojetos.identity.IdentityGateTest
           java -cp "$tmp" app.centralprojetos.identity.BindingPayloadTest
           java -cp "$tmp" app.centralprojetos.identity.RevisionCryptoTest
           java -cp "$tmp" app.centralprojetos.identity.TestProjectsTest
+          java -cp "$tmp" app.centralprojetos.identity.RecoveryEnvelopeTest
       - name: Testar exportação isolada do shell
         run: |
           tmp="$(mktemp -d)"

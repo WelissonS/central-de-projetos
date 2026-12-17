@@ -79,3 +79,6 @@ CI [49838030978](https://github.com/WelissonS/central-de-projetos/actions/runs/4
 
 ## Adendo de 16/12/2026 — organização e catálogo evolutivo v0.6
 CI [49839927817](https://github.com/WelissonS/central-de-projetos/actions/runs/49839927817) de `28ef95db8b8777281e661e5f5772b53e4fb09f6a` aprovada. Prompt v0.6 e perfil atualizados: APK/site espelhado quando pertinente, pasta exclusiva por projeto sob "Central de Projetos" no Drive, APIs/serviços declarados e geração futura a partir do catálogo evolutivo observado com evidências. Documentação pronta; inventário de contas/APIs real, observação dinâmica e gerador ainda não integrados. Sem criação de pastas Drive, acesso a Libris, nova API ou teste de aparelho. CI deste adendo a verificar.
+
+## Adendo — 16/12/2026, recuperação portátil
+Base documental 2195a2e: CI 49841210106 confirmada. Implementado RecoveryEnvelope em android-identity: protótipo JVM AES-256-GCM, segredo dedicado aleatório, vínculo de versão/subject/cofre, candidato condicionado à autenticação de revisão e destino declarado vazio. Sem escrita, UI, Android real, transferência, rotação ou restauração completa. Teste RecoveryEnvelopeTest adicionado à CI geral; resultado desta alteração pendente. Prévia 0.2.0 continua sem confirmação de aparelho. Ver docs/RECUPERACAO-PORTATIL.md.
